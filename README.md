@@ -19,6 +19,14 @@ herdr-app check "$H/mods/cockpit" && herdr-app do layout.switch --name cockpit
 
 The mod runs only read-only `git` (`rev-list --count`, `rev-parse`) in each agent's folder, on that space's machine, to show commits ahead/behind upstream. It reads no files and makes no network calls (no `git fetch`).
 
+## Configuration
+
+Edit `mods/cockpit/config.json` in your Herdr app home. Changes apply live, no restart.
+
+| Key | Default | Meaning |
+| --- | --- | --- |
+| `warn_after_minutes` | `2` | How long an agent may wait for you (MASTER CAUT, amber) before it squawks 7700 and lights MASTER WARN (red). Decimals work: `0.5` is 30 s. A missing, invalid or non-positive value falls back to the default. |
+
 See [RECIPE.md](RECIPE.md) for the full design brief.
 
 ## Credits

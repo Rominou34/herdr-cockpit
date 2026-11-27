@@ -1,9 +1,9 @@
 // Cockpit: a glass-cockpit flight deck for Herdr.
 // Roles (props.role): glareshield (top bar), fpln (spaces and tabs as a flight plan),
 // ecam (agent list), memo (bottom strip), pane (pane header).
-import { View, div, image } from "gpui-kit";
+import { View, div, image, svg } from "gpui-kit";
 import { h_flex, v_flex } from "gpui-base";
-import { agents, terminals, spaces, panes, props, run, theme, window as appWindow, setAgentOrder, exec } from "herdr";
+import { agents, terminals, spaces, panes, props, run, theme, window as appWindow, setAgentOrder, exec, appHome, readTextFile, watchFolder } from "herdr";
 
 const ASSET = "mods/cockpit/";
 // Panels: MS 33558 (MIL-SPEC 33558 dial lettering, capitals only). Terminals use Martian Mono (layout font).
@@ -11,6 +11,10 @@ const UI = "MS 33558", MONO = UI;
 const RULE = "#3a4b5e";            // FMA column separators
 const LANDED_MS = 8000;
 const SYNC_MS = 60000;             // ahead/behind re-read this often while the window is in front
+// Settings people can change in mods/cockpit/config.json, re-read live when the file changes.
+const CONFIG_DIR = "mods/cockpit", CONFIG_FILE = `${CONFIG_DIR}/config.json`;
+const DEFAULT_WARN_MIN = 2;        // holding longer than this squawks 7700 and lights MASTER WARN
+const WARN = "#ff4b42";            // master warning red
 // Agent status as flight phase.
 const STATUS = {
   blocked: { word: "HOLD", long: "HOLDING", glyph: "▲" },
@@ -19,8 +23,9 @@ const STATUS = {
   idle: { word: "PARKD", long: "PARKED", glyph: "○" },
 };
 
-const win = () => appWindow() ?? { active: false };
-const live = () => win().active === true;
+const win = () => appWindow() ?? { active: false, visible: false };
+// Redraw and animate while the window is on screen, focused or not (a cockpit on a second monitor).
+const live = () => win().visible === true;
 const tone = status => theme()[status] ?? theme().dim;
 const pad2 = n => String(n).padStart(2, "0");
 const focusAgent = a => run("agent.focus", { terminal: a.address });
@@ -108,6 +113,32 @@ function syncCell(info) {
     .tooltip(`${info.ahead} commit(s) ahead, ${info.behind} behind ${info.upstream}`)
     .child(n("↑", info.ahead, c.accent)).child(n("↓", info.behind, c.blocked));
 }
+// `warn_after_minutes` from config.json in ms; missing, unreadable or not a positive number: the default.
+function warnAfterMs(text) {
+  let min = DEFAULT_WARN_MIN;
+  try {
+    const v = Number(JSON.parse(text ?? "{}")?.warn_after_minutes);
+    if (Number.isFinite(v) && v > 0) min = v;
+  } catch (_) { /* invalid JSON: keep the default */ }
+  return min * 60000;
+}
+const minutes = ms => `${+(ms / 60000).toFixed(2)} min`;
+// A stable transponder code per agent: four octal digits, never an emergency code (first digit 1-6).
+function squawk(address) {
+  let h = 2166136261;
+  for (const ch of String(address)) h = Math.imul(h ^ ch.charCodeAt(0), 16777619) >>> 0;
+  return `${1 + (h % 6)}${(h >>> 3) & 7}${(h >>> 6) & 7}${(h >>> 9) & 7}`;
+}
+// ECAM procedure line: cyan action, dotted leader, value; clickable when `click` is given.
+function action(id, left, right, color, click) {
+  const c = theme();
+  return h_flex().id(id).gap(4).items_center().pl(16)
+    .when(Boolean(click), el => el.cursor_pointer().hover(s => s.bg(c.hover)).on_click(() => click()))
+    .child(t(`-${left}`, { size: 11, font: MONO, color }).flex_none())
+    .child(div().flex_1().min_w(0).h(2).mt(4).relative().overflow_hidden()    // dotted leader
+      .child(svg(ASSET + "leader.svg").absolute().left(0).top(0).w(800).h(2).text_color(color)))
+    .child(t(right, { size: 11, font: MONO, color }).flex_none());
+}
 // Holding agents first, then the app's own space/tab/pane order.
 function traffic() {
   return agents().filter(a => STATUS[a.status]).map((a, i) => ({ a, i }))
@@ -125,6 +156,9 @@ export default class Cockpit extends View {
     this.checked = new Map(); // place -> ms of the last git read
     this.busy = new Map();    // pane -> an agent working or a command running, to re-read git when it ends
     this.syncing = false;
+    this.warnMs = DEFAULT_WARN_MIN * 60000;
+    this.closed = false;
+    if (["glareshield", "ecam", "memo"].includes(this.role)) this.watchConfig(cx);
     if (this.role === "glareshield") {
       cx.timer.every(1000, cx => { if (live()) cx.notify(); });
     }
@@ -139,8 +173,23 @@ export default class Cockpit extends View {
     if (this.role === "memo") {
       cx.timer.every(1000, cx => {
         if (this.landing && Date.now() - this.landing.at > LANDED_MS) { this.landing = null; cx.notify(); }
+        else if (live() && agents().some(a => a.status === "blocked")) cx.notify();   // 7700 after warnMs
       });
     }
+  }
+
+  close() { this.closed = true; this.watch?.cancel(); }
+
+  // Reads config.json now and again each time its folder changes.
+  watchConfig(cx) {
+    cx.spawn(async cx => {
+      while (!this.closed) {
+        try { this.warnMs = warnAfterMs(await readTextFile(`${appHome()}/${CONFIG_FILE}`)); } catch (_) { /* keep the last value */ }
+        cx.notify();
+        this.watch = watchFolder(`${appHome()}/${CONFIG_DIR}`);
+        await this.watch;
+      }
+    });
   }
 
   // Reads ahead/behind for places that are new, everywhere once an agent's turn or a
@@ -205,6 +254,18 @@ export default class Cockpit extends View {
     return at;
   }
 
+  // Holding agents with how long they have held and whether they squawk 7700.
+  holding(now) {
+    const raw = new Map(terminals().map(x => [x.address, x]));
+    return traffic().filter(a => a.status === "blocked").map(a => {
+      const at = this.phaseStart(a, now, raw);
+      return { a, at, emergency: now - at > this.warnMs };
+    }).sort((x, y) => Number(y.emergency) - Number(x.emergency));
+  }
+  code(a, now, raw) {
+    return a.status === "blocked" && now - this.phaseStart(a, now, raw) > this.warnMs ? "7700" : squawk(a.address);
+  }
+
   // Top bar: identity, flight-mode columns, annunciators, clock, window buttons.
   glareshield() {
     const c = theme(), list = agents(), now = new Date();
@@ -226,6 +287,16 @@ export default class Cockpit extends View {
         .on_click((_e, cx) => { cx.stop_propagation(); focusAgent(first); }))
       .child(t("MASTER", { size: 9, font: MONO, color: holds ? c.accent_foreground : "#6b5520" }).line_height("11px"))
       .child(t("CAUT", { size: 12, font: MONO, color: holds ? c.accent_foreground : "#6b5520" }).line_height("14px"));
+    const emerg = this.holding(now.getTime()).find(h => h.emergency);
+    const warning = v_flex().id("ck-master-warn").h(36).w(74).flex_none().items_center().justify_center()
+      .border(1).border_color(emerg ? WARN : "#4a1a18").bg(emerg ? WARN : "#140606")
+      .tooltip(emerg ? `${emerg.a.address} squawks 7700: holding for over ${minutes(this.warnMs)}. Click to answer.` : `Master warning: no agent holding over ${minutes(this.warnMs)}`)
+      .when(Boolean(emerg), el => el.cursor_pointer()
+        .on_mouse_down("left", (_e, cx) => cx.stop_propagation())
+        .on_click((_e, cx) => { cx.stop_propagation(); focusAgent(emerg.a); }))
+      .child(t("MASTER", { size: 9, font: MONO, color: emerg ? c.accent_foreground : "#6b2420" }).line_height("11px"))
+      .child(t("WARN", { size: 12, font: MONO, color: emerg ? c.accent_foreground : "#6b2420" }).line_height("14px"));
+    if (emerg && live()) warning.loop("opacity", { from: 0.35, to: 1, period: 600 });
     const utc = `${pad2(now.getUTCHours())}:${pad2(now.getUTCMinutes())}:${pad2(now.getUTCSeconds())}`;
     const months = ["JAN", "FEB", "MAR", "APR", "MAY", "JUN", "JUL", "AUG", "SEP", "OCT", "NOV", "DEC"];
     const lcl = `LCL ${pad2(now.getHours())}:${pad2(now.getMinutes())} · ${pad2(now.getDate())} ${months[now.getMonth()]}`;
@@ -243,7 +314,7 @@ export default class Cockpit extends View {
         .child(fma("PARKED", count("idle"), c.foreground))
         .child(fma("WPT", spaces().length, c.accent)))
       .child(ap)
-      .child(caution)
+      .child(h_flex().gap(4).flex_none().child(warning).child(caution))
       .child(div().flex_1())
       .child(v_flex().items_end().flex_none()
         .child(h_flex().gap(5).items_end()
@@ -295,30 +366,59 @@ export default class Cockpit extends View {
     setAgentOrder(list.map(a => a.address));
     const present = new Set(list.map(a => a.address));
     for (const k of [...this.since.keys()]) if (!present.has(k)) this.since.delete(k);
-    const rows = list.map(a => ({ a, git: this.sync.get(placeOf(a, ps, sp)) })).map(({ a, git }) => v_flex().id(`acft-${a.address}`).flex_none().py(5).pl(9).pr(10).gap(2)
-      .border_l(3).border_color(a.status === "idle" ? c.border : tone(a.status))
-      .when(a.status === "blocked", el => el.bg("#ffb6271a"))
+    const rows = list.map(a => ({ a, git: this.sync.get(placeOf(a, ps, sp)), sqk: this.code(a, now, raw) })).map(({ a, git, sqk }) => v_flex().id(`acft-${a.address}`).flex_none().py(5).pl(9).pr(10).gap(2)
+      .border_l(3).border_color(sqk === "7700" ? WARN : a.status === "idle" ? c.border : tone(a.status))
+      .when(a.status === "blocked", el => el.bg(sqk === "7700" ? "#ff4b4222" : "#ffb6271a"))
       .when(a.focused, el => el.bg(c.selected))
       .hover(st => st.bg(c.hover)).cursor_pointer()
-      .tooltip(`${a.address} · ${STATUS[a.status].long}\n${a.title}\n${a.space_name} / ${a.tab_name}`)
+      .tooltip(`${a.address} · ${STATUS[a.status].long} · SQK ${sqk}\n${a.program?.name ?? ""}\n${a.title}\n${a.space_name} / ${a.tab_name}`)
       .on_click(() => focusAgent(a))
       .child(h_flex().gap(7).items_center()
         .child(glyph(a))
         .child(word(a.status).w(60))
         .child(t(a.address, { size: 11, font: MONO, color: a.focused ? c.accent : c.muted }).flex_none())
-        .child(t(a.program?.name ?? "", { size: 10, font: MONO, color: c.dim }).flex_1().min_w(0).truncate())
-        .when(Boolean(git), el => el.child(syncCell(git)))
+        .child(this.squawkCell(a, sqk))   // takes the free width, truncates first
+        .when(Boolean(git && !git.none), el => el.child(syncCell(git)))   // NO UPSTR stays in F-PLN
         .child(t(clockSince(this.phaseStart(a, now, raw), now), { size: 11, font: MONO, color: c.muted }).flex_none()))
       .child(h_flex().gap(8).items_center().min_w(0).pl(19)
         .child(t(a.title || a.program?.name || a.address, { size: 12 }).flex_1().min_w(0).truncate())
         .child(t(`${a.space_name} / ${a.tab_name}`, { size: 10, font: MONO, color: c.dim }).flex_none().max_w(120).truncate())));
+    const holds = this.holding(now);
     return v_flex().id("ck-ecam").size_full().bg(c.canvas).overflow_hidden()
       .child(header("ECAM", "AGENTS", t(`${pad2(list.length)} ACFT`, { size: 10, font: MONO, color: c.dim })))
       .child(list.length
-        ? v_flex().id("acft-list").flex_1().min_h(0).overflow_y_scrollbar().py(4).gap(2).children(rows)
+        ? v_flex().id("acft-list").flex_1().min_h(0).overflow_y_scrollbar().py(4).gap(2)
+            .when(holds.length > 0, el => el.child(this.procedures(holds, now)))
+            .children(rows)
         : v_flex().flex_1().items_center().justify_center().gap(4)
             .child(t("NO TRAFFIC", { size: 13, font: MONO, color: c.dim }))
             .child(t("Start an agent in any pane.", { size: 11, color: c.dim })));
+  }
+
+  // Transponder code: dim, red and flashing when it squawks 7700.
+  squawkCell(a, sqk) {
+    const c = theme(), em = sqk === "7700";
+    const el = t(`SQK ${sqk}`, { size: 10, font: MONO, color: em ? WARN : c.dim }).flex_1().min_w(0).truncate();
+    if (em && live()) el.id(`sqk-${a.address}`).loop("opacity", { from: 0.35, to: 1, period: 600 });
+    return el;
+  }
+
+  // ECAM procedures for holding agents: underlined title, then cyan actions with dotted leaders.
+  procedures(holds, now) {
+    const c = theme();
+    return v_flex().id("ecam-proc").flex_none().mx(6).mb(4).px(8).py(6).gap(5)
+      .border(1).border_color(holds.some(h => h.emergency) ? WARN : c.blocked).bg(c.surface)
+      .children(holds.map(({ a, at, emergency }) => {
+        const col = emergency ? WARN : c.blocked;
+        return v_flex().id(`proc-${a.address}`).gap(2)
+          .child(h_flex().gap(6).items_center()
+            .child(t("▲", { size: 10, font: MONO, color: col }).flex_none())
+            .child(t(emergency ? `SQK 7700 ${a.address}` : `HOLD ${a.address}`, { size: 12, font: MONO, color: col })
+              .flex_none().border_b(1).border_color(col))
+            .child(t(a.title || a.program?.name || "", { size: 10, color: c.dim }).flex_1().min_w(0).truncate()))
+          .child(action(`proc-resp-${a.address}`, "RESPOND", "CLEARANCE", c.accent, () => focusAgent(a)))
+          .child(action(`proc-time-${a.address}`, "HOLDING", clockSince(at, now), emergency ? WARN : c.foreground));
+      }));
   }
 
   // Spots agents that just finished working, for the LANDED banner.
@@ -337,7 +437,7 @@ export default class Cockpit extends View {
   // ECAM memo strip: holding agents, a fresh landing, or all normal.
   memo() {
     this.watchLandings();
-    const c = theme(), holds = traffic().filter(a => a.status === "blocked");
+    const c = theme(), now = Date.now(), held = this.holding(now), holds = held.map(h => h.a);
     const space = spaces().find(s => s.active), tab = space?.tabs.find(x => x.active);
     const pos = h_flex().gap(5).items_center().flex_none().max_w(320)
       .child(t("POS", { size: 10, font: MONO, color: c.dim }))
@@ -345,20 +445,21 @@ export default class Cockpit extends View {
     const tag = (id, label, color) => h_flex().id(id).h_full().px(10).gap(6).items_center().flex_none().bg(color)
       .child(t(label, { size: 11, font: MONO, color: c.accent_foreground }));
     if (holds.length) {
-      const first = holds[0];
-      const lead = tag("memo-caut", "▲ CAUTION", c.blocked);
-      if (live()) lead.loop("opacity", { from: 0.55, to: 1, period: 900 });
-      return h_flex().id("ck-memo").size_full().pr(10).gap(10).items_center().bg("#151006")
+      const first = holds[0], em = held[0].emergency, col = em ? WARN : c.blocked;
+      const lead = tag("memo-caut", em ? "▲ WARNING" : "▲ CAUTION", col);
+      if (live()) lead.loop("opacity", { from: 0.55, to: 1, period: em ? 600 : 900 });
+      return h_flex().id("ck-memo").size_full().pr(10).gap(10).items_center().bg(em ? "#1a0706" : "#151006")
         .child(lead)
         .child(h_flex().id("memo-first").flex_1().min_w(0).gap(8).items_center().cursor_pointer()
           .tooltip(`${first.title}\n${first.space_name} / ${first.tab_name}`)
           .on_click(() => focusAgent(first))
           .child(t(first.address, { size: 12, font: MONO }).flex_none())
-          .child(t("HOLDING · REQUESTS CLEARANCE", { size: 11, font: MONO, color: c.blocked }).flex_none())
+          .child(t(em ? `SQK 7700 · HOLDING ${clockSince(held[0].at, now)} · RESPOND NOW` : "HOLDING · REQUESTS CLEARANCE",
+            { size: 11, font: MONO, color: col }).flex_none())
           .child(t(`— ${first.title} @ ${first.space_name} / ${first.tab_name}`, { size: 11 }).flex_1().min_w(0).truncate()))
         .when(holds.length > 5, el => el.child(t(`+${holds.length - 5}`, { size: 11, font: MONO, color: c.blocked })))
         .children(holds.slice(1, 5).map(a => button(`memo-${a.address}`, `▲ ${a.address}`, () => focusAgent(a), { color: c.blocked })))
-        .child(button("memo-clear", "CLEARANCE ▸", () => focusAgent(first), { lit: true, color: c.blocked, tip: "Answer the holding agent" }))
+        .child(button("memo-clear", "CLEARANCE ▸", () => focusAgent(first), { lit: true, color: col, tip: "Answer the holding agent" }))
         .child(pos);
     }
     if (this.landing) {
