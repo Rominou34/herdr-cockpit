@@ -45,6 +45,8 @@ Root column, `titlebar: none`, background `canvas`, 1 px `border` dividers.
 - Transponder codes: four octal digits from a hash of the address, first digit 1-6 so no agent ever shows an emergency code by chance.
 - The clock, ECAM and memo redraw once a second while the window is visible, focused or not (a cockpit on a second screen still turns 7700). Motion is native (`.loop("opacity")`) and stops when the window is hidden.
 
+- **OpenCode theme** (`opencode/herdr-cockpit.json`): background `none` (the terminal's), panels, messages, elements and prompt `#152130`, diff context `#0a1018`, borders `#1f3347` (active cyan), text `#e6edf3`, muted `#8a9aad`; primary and info cyan, secondary blue, accent magenta, success green, warning amber, error red; diffs, markdown and syntax in the same palette.
+
 ## Built from
 
 - `layouts/cockpit.json`: column of `ck-glareshield` and row `ck-deck` = column `ck-side` (`ck-fpln`, `ck-ecam`, weight 1 each, then row `ck-lower` of `ck-tcas` and `ck-datalink`) + column `ck-main` (`ck-live` tab block with mod pane header, `ck-memo`).

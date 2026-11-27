@@ -38,6 +38,17 @@ Each Claude Code or OpenCode agent in the ECAM gets a gauge of context used, its
 
   Any status line showing `NN% context` works too. Values appear after the agent's next answer.
 
+### OpenCode theme
+
+`opencode/herdr-cockpit.json` gives OpenCode the cockpit's colors, on the terminal's own background:
+
+```sh
+mkdir -p ~/.config/opencode/themes && curl -fsSL -o ~/.config/opencode/themes/herdr-cockpit.json \
+  https://raw.githubusercontent.com/Rominou34/herdr-cockpit/HEAD/opencode/herdr-cockpit.json
+```
+
+Then pick `herdr-cockpit` with `/themes` in OpenCode.
+
 ### Configuration
 
 `mods/cockpit/config.json` in your Herdr app home, applied live:
