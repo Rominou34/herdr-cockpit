@@ -7,6 +7,7 @@ A glass-cockpit flight deck layout for the [Herdr](https://herdr.dev) desktop ap
 Copy into your Herdr app home without overwriting anything:
 
 ```sh
+git clone https://github.com/Rominou34/herdr-cockpit && cd herdr-cockpit
 H=~/.config/herdr-app   # on Windows: %USERPROFILE%\.config\herdr-app
 for p in layouts/cockpit.json themes/cockpit.json mods/cockpit; do
   [ -e "$H/$p" ] && { echo "already exists: $H/$p"; exit 1; }
@@ -25,7 +26,7 @@ The mod runs read-only `git` (`rev-list --count`, `rev-parse`, `status --porcela
 
 Each Claude Code or OpenCode agent in the ECAM gets a gauge of context used, its model, and FUEL (context left, `FUEL LO` under 15 %).
 
-- **OpenCode:** install the [opencode-herdr-app](https://github.com/<owner>/opencode-herdr-app) plugin, so the Herdr app sees OpenCode as an agent.
+- **OpenCode:** install the [opencode-herdr-app](https://github.com/Rominou34/opencode-herdr-app) plugin, so the Herdr app sees OpenCode as an agent.
 - **Claude Code:** install `jq`, then add to `~/.claude/settings.json`:
 
   ```json
