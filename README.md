@@ -17,16 +17,34 @@ herdr-app check "$H/mods/cockpit" && herdr-app do layout.switch --name cockpit
 
 `ctrl-shift-l` switches back to your previous layout. The `cockpit` color theme also works alone: pick it in Settings for any layout.
 
-The mod runs only read-only `git` (`rev-list --count`, `rev-parse`) in each agent's folder, on that space's machine, to show commits ahead/behind upstream. It reads no files and makes no network calls (no `git fetch`).
+The mod runs read-only `git` (`rev-list --count`, `rev-parse`, `status --porcelain`) on each space's machine for the git counters and cautions, and `hc read` on Claude Code and OpenCode agents every 5 s for the engine gauges (screen text stays in memory). It reads no files and makes no network calls (no `git fetch`).
 
-## Configuration
+## Documentation
 
-Edit `mods/cockpit/config.json` in your Herdr app home. Changes apply live, no restart.
+### Engine gauges and FUEL
+
+Each Claude Code or OpenCode agent in the ECAM gets a gauge of context used, its model, and FUEL (context left, `FUEL LO` under 15 %).
+
+- **OpenCode:** install the [opencode-herdr-app](https://github.com/<owner>/opencode-herdr-app) plugin, so the Herdr app sees OpenCode as an agent.
+- **Claude Code:** install `jq`, then add to `~/.claude/settings.json`:
+
+  ```json
+  "statusLine": {
+    "type": "command",
+    "command": "jq -r '\"\\(.model.display_name) \\(.context_window.used_percentage // 0 | floor)% context\"'"
+  }
+  ```
+
+  Any status line showing `NN% context` works too. Values appear after the agent's next answer.
+
+### Configuration
+
+`mods/cockpit/config.json` in your Herdr app home, applied live:
 
 | Key | Default | Meaning |
 | --- | --- | --- |
-| `warn_after_minutes` | `2` | How long an agent may wait for you (MASTER CAUT, amber) before it squawks 7700 and lights MASTER WARN (red). Decimals work: `0.5` is 30 s. A missing, invalid or non-positive value falls back to the default. |
-| `fuel_imbal_commits` | `3` | From how many unpushed commits a space shows FUEL IMBAL (amber) in the flight plan. |
+| `warn_after_minutes` | `2` | Wait before a holding agent turns MASTER WARN / 7700. Decimals OK. |
+| `fuel_imbal_commits` | `3` | Unpushed commits that trigger FUEL IMBAL. |
 
 See [RECIPE.md](RECIPE.md) for the full design brief.
 

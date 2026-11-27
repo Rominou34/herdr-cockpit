@@ -3,7 +3,7 @@
 // ecam (agent list), memo (bottom strip), pane (pane header).
 import { View, div, image, svg } from "gpui-kit";
 import { h_flex, v_flex } from "gpui-base";
-import { agents, terminals, spaces, panes, props, run, theme, window as appWindow, setAgentOrder, exec, appHome, readTextFile, watchFolder } from "herdr";
+import { agents, terminals, spaces, panes, props, run, theme, window as appWindow, setAgentOrder, exec, hc, appHome, readTextFile, watchFolder } from "herdr";
 
 const ASSET = "mods/cockpit/";
 // Panels: MS 33558 (MIL-SPEC 33558 dial lettering, capitals only). Terminals use Martian Mono (layout font).
@@ -141,6 +141,46 @@ const TFC = {
   blocked: { svg: "tfc-ta.svg", range: 0.34 },
 };
 const DLK_KEY = "cockpit.datalink", DLK_MAX = 40;
+const ENGINE_MS = 5000;            // agent screens read this often for the engine gauge
+const FUEL_LO = 15;                // % of context left under which FUEL LO shows
+// Screen text arrives with escape sequences; strip them before reading lines.
+function stripEscapes(value) {
+  return String(value ?? "")
+    .replace(/\x1b\][\s\S]*?(?:\x07|\x1b\\|$)/g, "")
+    .replace(/\x1b[P^_X][\s\S]*?(?:\x1b\\|$)/g, "")
+    .replace(/\x1b\[[0-?]*[ -/]*[@-~]/g, "")
+    .replace(/\x1b[ -/]*[@-~]/g, "")
+    .replace(/[\x00-\x08\x0b\x0c\x0e-\x1f\x7f-\x9f]/g, "");
+}
+// Model and context use from a status line such as "Opus 5.5 42% context" (the jq one-liner in
+// the README) or "Opus 5.5 · 42% context"; null when the screen shows none.
+const CTX_RE = /(?:^|[^\d.])(\d{1,3}(?:\.\d+)?)% (?:context|used)\b/i;
+const MODEL_RE = /\b(?:Opus|Sonnet|Haiku|Fable)(?:\s+\d+(?:\.\d+)?(?![\d.%]))?/i;   // a version is never a "42%"
+// Agents whose screen tells model and context: Claude Code (with a status line) and OpenCode.
+const engineApp = a => a.app === "claude-code" || a.program?.key === "claude" ? "claude"
+  : a.app === "opencode" || a.program?.key === "opencode" ? "opencode" : null;
+// OpenCode shows context as "12.3K (9%)" by the prompt, and the model on the prompt line
+// "Build · LM Code (DeepSeek V4.1 Flash) LM Core (LiteLLM)": no setup needed.
+const OC_CTX_RE = /\d[\d.,]*\s*[KkMm]?\s*\((\d{1,3})%\)/;
+const OC_MODEL_RE = /\b[A-Z][A-Za-z-]* · (.+?)\s*$/;
+function readEngine(screen, app) {
+  const lines = stripEscapes(screen).split(/\r?\n|\r/).map(l => l.replace(/[┃│╹▀]/g, " ").trim()).reverse();
+  const pct = m => Math.min(100, Math.round(Number(m[1])));
+  if (app === "opencode") {
+    const ctxLine = lines.find(l => OC_CTX_RE.test(l) || CTX_RE.test(l));
+    const modelLine = lines.find(l => OC_MODEL_RE.test(l));
+    if (!ctxLine && !modelLine) return null;
+    // The model part names a model then a provider; a model's own name sits in its first parentheses.
+    const part = modelLine?.match(OC_MODEL_RE)[1] ?? "";
+    const name = part.match(/\(([^()]+)\)/)?.[1] ?? part.split(/\s+/).slice(0, 3).join(" ");
+    const ctx = ctxLine?.match(OC_CTX_RE) ?? ctxLine?.match(CTX_RE);
+    return { ctx: ctx ? pct(ctx) : null, model: name ? name.toUpperCase() : "OPENCODE" };
+  }
+  const line = lines.find(l => CTX_RE.test(l));
+  if (!line) return null;
+  const ctx = line.match(CTX_RE), model = line.match(MODEL_RE);
+  return { ctx: pct(ctx), model: model ? model[0].toUpperCase() : null };
+}
 // Datalink entry colors are theme names (or "warn"), resolved at render so theme changes follow.
 const dlkColor = name => name === "warn" ? WARN : theme()[name] ?? theme().foreground;
 // A stable transponder code per agent: four octal digits, never an emergency code (first digit 1-6).
@@ -194,8 +234,13 @@ export default class Cockpit extends View {
       cx.timer.every(1000, cx => { if (live()) cx.notify(); });
     }
     if (this.role === "ecam") {
+      this.engines = new Map();   // address -> { model, ctx } from its status line, memory only
+      this.engineSeen = new Map(); // address -> status at its last read
+      this.reading = false;
       cx.timer.every(1000, cx => { if (live()) { this.refreshSync(cx); cx.notify(); } });
+      cx.timer.every(ENGINE_MS, cx => this.readEngines(cx));
       this.refreshSync(cx);
+      this.readEngines(cx);
     }
     if (this.role === "fpln") {
       cx.timer.every(1000, cx => { if (live()) this.refreshSync(cx); });
@@ -210,6 +255,57 @@ export default class Cockpit extends View {
   }
 
   close() { this.closed = true; this.watch?.cancel(); }
+
+  // Reads Claude Code agents' screens, one at a time, while the window is visible: only those
+  // working, never read, or whose status changed since (a parked agent's status line is still).
+  // A screen without a status line (a permission prompt hides it) keeps the last reading.
+  readEngines(cx) {
+    if (this.reading || this.closed || !live()) return;
+    const claude = agents().filter(a => engineApp(a));
+    const present = new Set(claude.map(a => a.address));
+    for (const m of [this.engines, this.engineSeen]) for (const k of [...m.keys()]) if (!present.has(k)) m.delete(k);
+    const list = claude.filter(a => a.status === "working" || this.engineSeen.get(a.address) !== a.status);
+    for (const a of list) this.engineSeen.set(a.address, a.status);
+    if (!list.length) return;
+    this.reading = true;
+    cx.spawn(async cx => {
+      try {
+        for (const a of list) {
+          if (this.closed || !live()) break;
+          try {
+            const reply = await hc(["read", a.address, "--lines", "24"]);
+            const eng = reply.code === 0 ? readEngine(reply.stdout, engineApp(a)) : null;
+            if (eng) this.engines.set(a.address, eng);
+          } catch (_) { /* keep the last reading */ }
+        }
+      } finally {
+        this.reading = false;
+        if (!this.closed) cx.notify();
+      }
+    });
+  }
+
+  // Engine line under an agent: N1-style gauge of context used, model as engine type,
+  // digital readout, and FUEL as context left (FUEL LO in amber under FUEL_LO %).
+  engineLine(a) {
+    const c = theme(), eng = this.engines?.get(a.address);
+    if (!eng) return null;
+    const ctx = eng.ctx, step = ctx == null ? null : Math.round(ctx / 5) * 5;
+    const fuel = ctx == null ? null : 100 - ctx, low = fuel != null && fuel < FUEL_LO;
+    const readout = ctx == null ? c.dim : ctx >= 85 ? WARN : c.working;
+    return h_flex().id(`eng-${a.address}`).pl(19).gap(8).items_center()
+      .tooltip(ctx == null ? `${eng.model ?? "Model"}: context not reported yet`
+        : `${eng.model ?? "Model"}: ${ctx}% of context used, ${fuel}% left`)
+      .child(image(ASSET + (step == null ? "n1/n1-none.svg" : `n1/n1-${String(step).padStart(3, "0")}.svg`)).w(30).h(24).flex_none())
+      .child(v_flex().flex_none()
+        .child(t(eng.model ?? "ENG", { size: 9, font: MONO, color: c.muted }).max_w(150).truncate())
+        .child(div().px(4).border(1).border_color(c.border)
+          .child(t(ctx == null ? "--" : `${ctx}%`, { size: 12, font: MONO, color: readout }))))
+      .child(div().flex_1())
+      .child(v_flex().items_end().flex_none()
+        .child(t(low ? "FUEL LO" : "FUEL", { size: 9, font: MONO, color: low ? c.blocked : c.dim }))
+        .child(t(fuel == null ? "--" : `${fuel}%`, { size: 12, font: MONO, color: low ? c.blocked : fuel == null ? c.dim : c.foreground })));
+  }
 
   // Reads config.json now and again each time its folder changes.
   watchConfig(cx) {
@@ -442,7 +538,8 @@ export default class Cockpit extends View {
         .child(t(clockSince(this.phaseStart(a, now, raw), now), { size: 11, font: MONO, color: c.muted }).flex_none()))
       .child(h_flex().gap(8).items_center().min_w(0).pl(19)
         .child(t(a.title || a.program?.name || a.address, { size: 12 }).flex_1().min_w(0).truncate())
-        .child(t(`${a.space_name} / ${a.tab_name}`, { size: 10, font: MONO, color: c.dim }).flex_none().max_w(120).truncate())));
+        .child(t(`${a.space_name} / ${a.tab_name}`, { size: 10, font: MONO, color: c.dim }).flex_none().max_w(120).truncate()))
+      .when(Boolean(this.engines?.get(a.address)), el => el.child(this.engineLine(a))));
     const holds = this.holding(now);
     return v_flex().id("ck-ecam").size_full().bg(c.canvas).overflow_hidden()
       .child(header("ECAM", "AGENTS", t(`${pad2(list.length)} ACFT`, { size: 10, font: MONO, color: c.dim })))
