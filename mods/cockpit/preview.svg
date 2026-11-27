@@ -1,0 +1,18 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="800" height="450" viewBox="0 0 800 450">
+<rect width="800" height="450" fill="#04070b"/>
+<rect width="800" height="40" fill="#0a1018"/>
+<g fill="#ffd23a"><path d="M14 17h10v7h-2v-5h-8Z"/><path d="M42 17H32v7h2v-5h8Z"/><path d="M26 17h4v4h-4Z"/></g>
+<g font-family="monospace" font-size="12" fill="#eef3f7"><text x="52" y="25">HERDR</text></g>
+<g stroke="#3a4b5e"><path d="M140 8v24M210 8v24M280 8v24M350 8v24"/></g>
+<g font-family="monospace" font-size="11"><text x="150" y="25" fill="#3ee06a">IN FLT 02</text><text x="220" y="25" fill="#ffb627">HOLD 01</text><text x="290" y="25" fill="#5b9dff">LANDED 00</text></g>
+<rect x="400" y="9" width="96" height="22" fill="#ffb627"/><text x="408" y="24" font-family="monospace" font-size="10" fill="#04070b">MASTER CAUT</text>
+<text x="700" y="25" font-family="monospace" font-size="13" fill="#eef3f7">14:32:07Z</text>
+<rect x="0" y="40" width="230" height="410" fill="#04070b" stroke="#1f3347"/>
+<g font-family="monospace" font-size="10"><text x="12" y="60" fill="#eef3f7">F-PLN</text><text x="12" y="82" fill="#eef3f7">▶ HERDR-COCKPIT</text><text x="12" y="104" fill="#3ee06a">  LMB</text><text x="12" y="126" fill="#3ee06a">  SPE_CLIENTS</text>
+<text x="12" y="250" fill="#eef3f7">ECAM · AGENTS</text><text x="12" y="274" fill="#ffb627">▲ HOLD    t3</text><text x="12" y="300" fill="#3ee06a">● IN FLT  t4</text><text x="12" y="326" fill="#8a9aad">○ PARKED  t5</text></g>
+<g fill="#ffb627"><rect x="1" y="262" width="3" height="18"/></g><rect x="1" y="288" width="3" height="18" fill="#3ee06a"/>
+<rect x="238" y="48" width="554" height="368" fill="#070b11" stroke="#2fd0ff"/><rect x="238" y="48" width="554" height="20" fill="#0a1018"/><rect x="238" y="48" width="40" height="20" fill="#2fd0ff"/>
+<g font-family="monospace" font-size="10" fill="#e6edf3"><text x="250" y="90">$ claude</text><text x="250" y="108" fill="#3ee06a">  12 tests passing</text><text x="250" y="126" fill="#2fd0ff">  ready</text></g>
+<rect x="230" y="424" width="570" height="26" fill="#0a1018"/><text x="240" y="441" font-family="monospace" font-size="10" fill="#3ee06a">● ALL SYSTEMS NORMAL</text>
+<text x="640" y="441" font-family="monospace" font-size="9" fill="#64788d">SCHEMATIC, NOT A CAPTURE</text>
+</svg>

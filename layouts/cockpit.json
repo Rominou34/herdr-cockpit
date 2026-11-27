@@ -1,0 +1,30 @@
+{
+  "id": "ck-root", "type": "column", "titlebar": "none", "traffic_lights": [16, 16],
+  "theme": "cockpit", "preview": "mods/cockpit/preview.svg",
+  "font": "Martian Mono", "font_size": 13, "font_weight": 400, "font_weight_bold": 500, "ui_font": "MS 33558",
+  "terminal_padding": [10, 12], "terminal_opacity": 1,
+  "background": "canvas", "divider": { "width": 1, "color": "border" },
+  "children": [
+    { "id": "ck-glareshield", "type": "block", "size": { "px": 48 }, "min": 48, "max": 48, "window_drag": true,
+      "content": { "mod": "cockpit", "props": { "role": "glareshield" } } },
+    { "id": "ck-deck", "type": "row", "divider": { "width": 1, "color": "border" },
+      "children": [
+        { "id": "ck-side", "type": "column", "size": { "px": 310 }, "min": 230, "max": 560,
+          "background": "canvas", "divider": { "width": 1, "color": "border" },
+          "children": [
+            { "id": "ck-fpln", "type": "block", "size": { "weight": 1 }, "min": 110,
+              "content": { "mod": "cockpit", "props": { "role": "fpln" } } },
+            { "id": "ck-ecam", "type": "block", "size": { "weight": 1 }, "min": 110,
+              "content": { "mod": "cockpit", "props": { "role": "ecam" } } } ] },
+        { "id": "ck-main", "type": "column", "divider": { "width": 1, "color": "border" },
+          "children": [
+            { "id": "ck-live", "type": "block", "padding": 8, "min": 120,
+              "content": { "tab": "active", "pane": {
+                "gap": 8, "radius": 2, "background": "background", "lone": true,
+                "border": { "width": 1, "color": "border" }, "focus": { "width": 1, "color": "accent" },
+                "header": { "content": { "mod": "cockpit", "props": { "role": "pane" } },
+                  "height": 24, "position": "top", "reveal": "always" } } } },
+            { "id": "ck-memo", "type": "block", "size": { "px": 30 }, "min": 30, "max": 30,
+              "content": { "mod": "cockpit", "props": { "role": "memo" } } } ] } ] }
+  ]
+}

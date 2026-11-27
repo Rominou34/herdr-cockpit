@@ -1,0 +1,27 @@
+# Written by Herdr into installed mod folders (regenerated on every start)
+gpui-kit.d.ts
+jsconfig.json
+
+# Herdr runtime output
+herdr-shot.png
+*.error
+layouts/.state/
+
+# Unpacked archives and font downloads
+__MACOSX/
+*.zip
+
+# OS
+.DS_Store
+Thumbs.db
+desktop.ini
+*:Zone.Identifier
+
+# Editors
+.vscode/
+.idea/
+*.swp
+*~
+
+# Local agent settings
+.claude/settings.local.json
