@@ -1,6 +1,6 @@
 # Cockpit for Herdr
 
-A glass-cockpit flight deck layout for the [Herdr](https://herdr.dev) desktop app. Dark displays, MS 33558 lettering on the panels (the US MIL-SPEC 33558 font of aircraft instrument dials, capitals only), Martian Mono in the terminals, and the avionics color code: white for data, cyan for what you can select, green for normal and engaged, amber for caution, blue for advisories. Agents fly: working is IN FLT, waiting for you is HOLD, finished is LANDED, idle is PARKED.
+A glass-cockpit flight deck layout for the [Herdr](https://herdr.dev) desktop app. Dark displays, MS33558 lettering on the panels (the US MIL-SPEC 33558 font of aircraft instrument dials), Martian Mono in the terminals, and the avionics color code: white for data, cyan for what you can select, green for normal and engaged, amber for caution, blue for advisories. Agents fly: working is IN FLT, waiting for you is HOLD, finished is LANDED, idle is PARKED.
 
 ## Install
 
@@ -53,4 +53,4 @@ See [RECIPE.md](RECIPE.md) for the full design brief.
 
 - Code and SVG art: MIT.
 - Martian Mono: © 2021 The Martian Mono Project Authors, SIL Open Font License 1.1 (`mods/cockpit/fonts/OFL-MartianMono.txt`).
-- MS 33558 (`MilSpec33558.ttf`): © 2000 Derek Higgs, postcardware. Not an open licence: check with the author before publishing it in a public repo.
+- [MS33558C](https://www.studiodilena.com/en/2573.html) by Studio Di Lena (Leonardo Di Lena): [CC BY-ND 4.0](https://creativecommons.org/licenses/by-nd/4.0/), bundled unmodified (`mods/cockpit/fonts/MS33558C.otf`).

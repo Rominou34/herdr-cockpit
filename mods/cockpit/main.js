@@ -6,8 +6,8 @@ import { h_flex, v_flex } from "gpui-base";
 import { agents, terminals, spaces, panes, props, run, theme, window as appWindow, setAgentOrder, exec, hc, appHome, readTextFile, watchFolder } from "herdr";
 
 const ASSET = "mods/cockpit/";
-// Panels: MS 33558 (MIL-SPEC 33558 dial lettering, capitals only). Terminals use Martian Mono (layout font).
-const UI = "MS 33558", MONO = UI;
+// Panels: MS33558 (MIL-SPEC 33558 dial lettering, Studio Di Lena, CC BY-ND 4.0). Terminals use Martian Mono (layout font).
+const UI = "MS33558", MONO = UI;
 const RULE = "#3a4b5e";            // FMA column separators
 const LANDED_MS = 8000;
 const SYNC_MS = 60000;             // ahead/behind re-read this often while the window is in front
@@ -47,7 +47,7 @@ function button(id, label, click, { lit = false, color, tip } = {}) {
   const el = div().id(id).h(24).px(9).flex_none().flex().items_center()
     .border(1).border_color(lit ? on : c.input)
     .when(lit, x => x.bg(on))
-    .text_size(11).font_family(MONO).font_weight(400)
+    .text_size(12).font_family(MONO).font_weight(400)
     .text_color(lit ? c.accent_foreground : c.accent)
     .cursor_pointer().hover(s => s.border_color(on))
     .on_mouse_down("left", (_e, cx) => cx.stop_propagation())
@@ -58,9 +58,9 @@ function button(id, label, click, { lit = false, color, tip } = {}) {
 // Panel title, MCDU style: white title, optional cyan prompt on the right.
 function header(title, sub, right) {
   const c = theme();
-  return h_flex().h(30).px(12).gap(8).items_center().flex_none().border_b(1).border_color(c.border)
-    .child(t(title, { size: 12, font: MONO }))
-    .when(Boolean(sub), el => el.child(t(sub, { size: 10, font: MONO, color: c.dim })))
+  return h_flex().h(30).px(10).gap(8).items_center().flex_none().border_b(1).border_color(c.border)
+    .child(t(title, { size: 13, font: MONO }))
+    .when(Boolean(sub), el => el.child(t(sub, { size: 11, font: MONO, color: c.dim })))
     .child(div().flex_1())
     .when(Boolean(right), el => el.child(right));
 }
@@ -69,7 +69,7 @@ function tabChip(space, tab, idPrefix) {
   const edge = on ? c.accent : tab.status ? tone(tab.status) : c.input;
   return div().id(`${idPrefix}-${tab.id}`).h(20).min_w(22).px(6).flex_none().flex().items_center().justify_center()
     .border(1).border_color(edge).when(on, el => el.bg(c.accent))
-    .text_size(11).font_family(MONO).font_weight(400)
+    .text_size(12).font_family(MONO).font_weight(400)
     .text_color(on ? c.accent_foreground : tab.settled ? c.dim : c.accent)
     .cursor_pointer().hover(st => st.border_color(c.accent))
     .tooltip(`${space.name} / ${tab.name}${tab.status ? ` · ${STATUS[tab.status].long}` : ""}${tab.settled ? " · settled" : ""}`)
@@ -108,8 +108,8 @@ function spacePlace(s, ps) {
 // Commits ahead/behind the upstream: ↑ cyan (to push), ↓ amber (to pull), dim when even.
 function syncCell(info) {
   const c = theme();
-  if (info?.none) return t("NO UPSTR", { size: 10, font: MONO, color: c.dim }).flex_none().tooltip("No upstream branch");
-  const n = (arrow, v, color) => t(`${arrow}${v}`, { size: 11, font: MONO, color: v ? color : c.dim }).flex_none();
+  if (info?.none) return t("NO UPSTR", { size: 11, font: MONO, color: c.dim }).flex_none().tooltip("No upstream branch");
+  const n = (arrow, v, color) => t(`${arrow}${v}`, { size: 12, font: MONO, color: v ? color : c.dim }).flex_none();
   return h_flex().id("sync").gap(5).flex_none().items_center()
     .tooltip(`${info.ahead} commit(s) ahead, ${info.behind} behind ${info.upstream}`)
     .child(n("↑", info.ahead, c.accent)).child(n("↓", info.behind, c.blocked));
@@ -194,10 +194,10 @@ function action(id, left, right, color, click) {
   const c = theme();
   return h_flex().id(id).gap(4).items_center().pl(16)
     .when(Boolean(click), el => el.cursor_pointer().hover(s => s.bg(c.hover)).on_click(() => click()))
-    .child(t(`-${left}`, { size: 11, font: MONO, color }).flex_none())
+    .child(t(`-${left}`, { size: 12, font: MONO, color }).flex_none())
     .child(div().flex_1().min_w(0).h(2).mt(4).relative().overflow_hidden()    // dotted leader
       .child(svg(ASSET + "leader.svg").absolute().left(0).top(0).w(800).h(2).text_color(color)))
-    .child(t(right, { size: 11, font: MONO, color }).flex_none());
+    .child(t(right, { size: 12, font: MONO, color }).flex_none());
 }
 // Holding agents first, then the app's own space/tab/pane order.
 function traffic() {
@@ -293,18 +293,14 @@ export default class Cockpit extends View {
     const ctx = eng.ctx, step = ctx == null ? null : Math.round(ctx / 5) * 5;
     const fuel = ctx == null ? null : 100 - ctx, low = fuel != null && fuel < FUEL_LO;
     const readout = ctx == null ? c.dim : ctx >= 85 ? WARN : c.working;
-    return h_flex().id(`eng-${a.address}`).pl(19).gap(8).items_center()
+    return h_flex().id(`eng-${a.address}`).pl(19).gap(6).items_center()
       .tooltip(ctx == null ? `${eng.model ?? "Model"}: context not reported yet`
         : `${eng.model ?? "Model"}: ${ctx}% of context used, ${fuel}% left`)
-      .child(image(ASSET + (step == null ? "n1/n1-none.svg" : `n1/n1-${String(step).padStart(3, "0")}.svg`)).w(30).h(24).flex_none())
-      .child(v_flex().flex_none()
-        .child(t(eng.model ?? "ENG", { size: 9, font: MONO, color: c.muted }).max_w(150).truncate())
-        .child(div().px(4).border(1).border_color(c.border)
-          .child(t(ctx == null ? "--" : `${ctx}%`, { size: 12, font: MONO, color: readout }))))
-      .child(div().flex_1())
-      .child(v_flex().items_end().flex_none()
-        .child(t(low ? "FUEL LO" : "FUEL", { size: 9, font: MONO, color: low ? c.blocked : c.dim }))
-        .child(t(fuel == null ? "--" : `${fuel}%`, { size: 12, font: MONO, color: low ? c.blocked : fuel == null ? c.dim : c.foreground })));
+      .child(image(ASSET + (step == null ? "n1/n1-none.svg" : `n1/n1-${String(step).padStart(3, "0")}.svg`)).w(26).h(21).flex_none())
+      .child(t(ctx == null ? "--" : `${ctx}%`, { size: 12, font: MONO, color: readout }).flex_none())
+      .child(t(eng.model ?? "ENG", { size: 11, font: MONO, color: c.muted }).flex_1().min_w(0).truncate())
+      .child(t(low ? "FUEL LO" : "FUEL", { size: 11, font: MONO, color: low ? c.blocked : c.dim }).flex_none())
+      .child(t(fuel == null ? "--" : `${fuel}%`, { size: 12, font: MONO, color: low ? c.blocked : fuel == null ? c.dim : c.foreground }).flex_none());
   }
 
   // Reads config.json now and again each time its folder changes.
@@ -416,12 +412,12 @@ export default class Cockpit extends View {
     const count = s => list.filter(a => a.status === s).length;
     const holds = count("blocked"), flying = count("working");
     const fma = (label, value, color) => v_flex().px(12).flex_none().border_r(1).border_color(RULE)
-      .child(t(label, { size: 9, font: MONO, color: c.dim }))
-      .child(t(pad2(value), { size: 16, font: MONO, color: value ? color : c.dim }).line_height("18px"));
+      .child(t(label, { size: 11, font: MONO, color: c.dim }))
+      .child(t(pad2(value), { size: 18, font: MONO, color: value ? color : c.dim }).line_height("20px"));
     const ap = div().id("ck-ap").h(28).px(8).flex_none().flex().items_center()
       .border(1).border_color(flying ? c.working : c.border).when(flying > 0, el => el.bg(c.working))
       .tooltip(flying ? `${flying} agent(s) working` : "No agent working")
-      .child(t(flying ? "AP ENGD" : "AP OFF", { size: 11, font: MONO, color: flying ? c.accent_foreground : c.dim }));
+      .child(t(flying ? "AP ENGD" : "AP OFF", { size: 13, font: MONO, color: flying ? c.accent_foreground : c.dim }));
     const first = traffic().find(a => a.status === "blocked");
     const caution = v_flex().id("ck-master-caution").h(36).w(74).flex_none().items_center().justify_center()
       .border(1).border_color(holds ? c.blocked : "#4a3a16").bg(holds ? c.blocked : "#120e05")
@@ -429,8 +425,8 @@ export default class Cockpit extends View {
       .when(Boolean(first), el => el.cursor_pointer()
         .on_mouse_down("left", (_e, cx) => cx.stop_propagation())
         .on_click((_e, cx) => { cx.stop_propagation(); focusAgent(first); }))
-      .child(t("MASTER", { size: 9, font: MONO, color: holds ? c.accent_foreground : "#6b5520" }).line_height("11px"))
-      .child(t("CAUT", { size: 12, font: MONO, color: holds ? c.accent_foreground : "#6b5520" }).line_height("14px"));
+      .child(t("MASTER", { size: 10, font: MONO, color: holds ? c.accent_foreground : "#6b5520" }).line_height("12px"))
+      .child(t("CAUT", { size: 14, font: MONO, color: holds ? c.accent_foreground : "#6b5520" }).line_height("16px"));
     const emerg = this.holding(now.getTime()).find(h => h.emergency);
     const warning = v_flex().id("ck-master-warn").h(36).w(74).flex_none().items_center().justify_center()
       .border(1).border_color(emerg ? WARN : "#4a1a18").bg(emerg ? WARN : "#140606")
@@ -438,8 +434,8 @@ export default class Cockpit extends View {
       .when(Boolean(emerg), el => el.cursor_pointer()
         .on_mouse_down("left", (_e, cx) => cx.stop_propagation())
         .on_click((_e, cx) => { cx.stop_propagation(); focusAgent(emerg.a); }))
-      .child(t("MASTER", { size: 9, font: MONO, color: emerg ? c.accent_foreground : "#6b2420" }).line_height("11px"))
-      .child(t("WARN", { size: 12, font: MONO, color: emerg ? c.accent_foreground : "#6b2420" }).line_height("14px"));
+      .child(t("MASTER", { size: 10, font: MONO, color: emerg ? c.accent_foreground : "#6b2420" }).line_height("12px"))
+      .child(t("WARN", { size: 14, font: MONO, color: emerg ? c.accent_foreground : "#6b2420" }).line_height("16px"));
     if (emerg && live()) warning.loop("opacity", { from: 0.35, to: 1, period: 600 });
     const utc = `${pad2(now.getUTCHours())}:${pad2(now.getUTCMinutes())}:${pad2(now.getUTCSeconds())}`;
     const months = ["JAN", "FEB", "MAR", "APR", "MAY", "JUN", "JUL", "AUG", "SEP", "OCT", "NOV", "DEC"];
@@ -449,8 +445,8 @@ export default class Cockpit extends View {
       .child(h_flex().gap(10).items_center().flex_none()
         .child(this.emblem(flying > 0))
         .child(v_flex()
-          .child(t("HERDR", { size: 15 }).line_height("17px"))
-          .child(t("FLIGHT DECK", { size: 9, font: MONO, color: c.accent }))))
+          .child(t("HERDR", { size: 17 }).line_height("19px"))
+          .child(t("FLIGHT DECK", { size: 11, font: MONO, color: c.accent }))))
       .child(h_flex().h(34).flex_none().items_center().border_l(1).border_color(RULE)
         .child(fma("IN FLT", flying, c.working))
         .child(fma("HOLD", holds, c.blocked))
@@ -462,9 +458,9 @@ export default class Cockpit extends View {
       .child(div().flex_1())
       .child(v_flex().items_end().flex_none()
         .child(h_flex().gap(5).items_end()
-          .child(t("UTC", { size: 9, font: MONO, color: c.accent }))
-          .child(t(`${utc}Z`, { size: 16, font: MONO }).line_height("18px")))
-        .child(t(lcl, { size: 9, font: MONO, color: c.dim })))
+          .child(t("UTC", { size: 11, font: MONO, color: c.accent }))
+          .child(t(`${utc}Z`, { size: 18, font: MONO }).line_height("20px")))
+        .child(t(lcl, { size: 11, font: MONO, color: c.dim })))
       .child(button("ck-cmd", "CMD", () => run("app.palette"), { tip: "Command palette" }))
       .when(win().buttons === true, el => el.children([
         button("ck-min", "—", () => run("window.minimize")),
@@ -477,9 +473,9 @@ export default class Cockpit extends View {
   gitCautions(s, git) {
     const c = theme(), imbal = !git.none && git.ahead >= this.imbal;
     return h_flex().id(`wpt-caut-${s.id}`).pl(24).gap(10).items_center()
-      .when(imbal, el => el.child(t(`FUEL IMBAL ↑${git.ahead}`, { size: 10, font: MONO, color: c.blocked }).flex_none()
+      .when(imbal, el => el.child(t(`FUEL IMBAL ↑${git.ahead}`, { size: 11, font: MONO, color: c.blocked }).flex_none()
         .tooltip(`${git.ahead} commit(s) not pushed to ${git.upstream} (caution from ${this.imbal})`)))
-      .when(git.dirty > 0, el => el.child(t(`CABIN ${git.dirty}`, { size: 10, font: MONO, color: c.blocked }).flex_none()
+      .when(git.dirty > 0, el => el.child(t(`CABIN ${git.dirty}`, { size: 11, font: MONO, color: c.blocked }).flex_none()
         .tooltip(`${git.dirty} tracked file(s) changed, not committed`)));
   }
 
@@ -490,18 +486,18 @@ export default class Cockpit extends View {
       const status = s.status && STATUS[s.status] ? s.status : null;
       const sub = `${s.machine ? `${s.machine} ` : ""}${s.branch ? `⎇ ${s.branch}` : ""}`;
       const git = this.sync.get(spacePlace(s, ps));
-      return v_flex().id(`wpt-${s.id}`).flex_none().py(6).pl(9).pr(10).gap(4).border_l(3)
+      return v_flex().id(`wpt-${s.id}`).flex_none().py(3).pl(8).pr(10).gap(2).border_l(3)
         .border_color(s.active ? c.accent : status ? tone(status) : c.canvas)
         .when(s.active, el => el.bg(c.surface))
         .child(h_flex().id(`wpt-head-${s.id}`).gap(8).items_center().cursor_pointer()
           .tooltip(`${s.name}${s.machine ? ` @ ${s.machine}` : ""}${s.folder ? `\n${s.folder}` : ""}${s.branch ? `\n⎇ ${s.branch}` : ""}`)
           .on_click(() => run("space.select", { id: s.id }))
-          .child(t(s.active ? "▶" : pad2(i + 1), { size: 10, font: MONO, color: s.active ? c.accent : c.dim }).w(16).flex_none())
+          .child(t(s.active ? "▶" : pad2(i + 1), { size: 11, font: MONO, color: s.active ? c.accent : c.dim }).w(16).flex_none())
           .child(t(s.name.toUpperCase(), { size: 13, font: MONO, color: s.active ? c.foreground : c.working })
             .flex_1().min_w(0).truncate())
-          .when(Boolean(status), el => el.child(word(status, 10))))
+          .when(Boolean(status), el => el.child(word(status, 12))))
         .when(Boolean(sub || git), el => el.child(h_flex().pl(24).gap(8).items_center().min_w(0)
-          .child(t(sub, { size: 10, font: MONO, color: c.accent }).flex_1().min_w(0).truncate())
+          .child(t(sub, { size: 11, font: MONO, color: c.accent }).flex_1().min_w(0).truncate())
           .when(Boolean(git), x => x.child(syncCell(git)))))
         .when(Boolean(git && (git.dirty || (!git.none && git.ahead >= this.imbal))), el => el.child(this.gitCautions(s, git)))
         .child(h_flex().pl(24).gap(3).flex_wrap()
@@ -510,7 +506,7 @@ export default class Cockpit extends View {
     return v_flex().id("ck-fpln").size_full().bg(c.canvas).overflow_hidden()
       .child(header("F-PLN", `${pad2(all.length)} WPT`,
         button("ck-new-space", "+WPT", () => run("space.new", {}), { tip: "New space" })))
-      .child(v_flex().id("wpt-list").flex_1().min_h(0).overflow_y_scrollbar().py(4).gap(2)
+      .child(v_flex().id("wpt-list").flex_1().min_h(0).overflow_y_scrollbar().py(2).gap(1)
         .children(rows)
         .when(!all.length, el => el.child(t("NO WAYPOINT · +WPT OPENS A SPACE", { size: 10, font: MONO, color: c.dim }).p(12))));
   }
@@ -522,7 +518,7 @@ export default class Cockpit extends View {
     setAgentOrder(list.map(a => a.address));
     const present = new Set(list.map(a => a.address));
     for (const k of [...this.since.keys()]) if (!present.has(k)) this.since.delete(k);
-    const rows = list.map(a => ({ a, git: this.sync.get(placeOf(a, ps, sp)), sqk: this.code(a, now, raw) })).map(({ a, git, sqk }) => v_flex().id(`acft-${a.address}`).flex_none().py(5).pl(9).pr(10).gap(2)
+    const rows = list.map(a => ({ a, git: this.sync.get(placeOf(a, ps, sp)), sqk: this.code(a, now, raw) })).map(({ a, git, sqk }) => v_flex().id(`acft-${a.address}`).flex_none().py(3).pl(8).pr(10).gap(1)
       .border_l(3).border_color(sqk === "7700" ? WARN : a.status === "idle" ? c.border : tone(a.status))
       .when(a.status === "blocked", el => el.bg(sqk === "7700" ? "#ff4b4222" : "#ffb6271a"))
       .when(a.focused, el => el.bg(c.selected))
@@ -530,21 +526,21 @@ export default class Cockpit extends View {
       .tooltip(`${a.address} · ${STATUS[a.status].long} · SQK ${sqk}\n${a.program?.name ?? ""}\n${a.title}\n${a.space_name} / ${a.tab_name}`)
       .on_click(() => focusAgent(a))
       .child(h_flex().gap(7).items_center()
-        .child(glyph(a))
-        .child(word(a.status).w(60))
-        .child(t(a.address, { size: 11, font: MONO, color: a.focused ? c.accent : c.muted }).flex_none())
+        .child(glyph(a, 12))
+        .child(word(a.status, 12).w(64))
+        .child(t(a.address, { size: 12, font: MONO, color: a.focused ? c.accent : c.muted }).flex_none())
         .child(this.squawkCell(a, sqk))   // takes the free width, truncates first
         .when(Boolean(git && !git.none), el => el.child(syncCell(git)))   // NO UPSTR stays in F-PLN
-        .child(t(clockSince(this.phaseStart(a, now, raw), now), { size: 11, font: MONO, color: c.muted }).flex_none()))
+        .child(t(clockSince(this.phaseStart(a, now, raw), now), { size: 12, font: MONO, color: c.muted }).flex_none()))
       .child(h_flex().gap(8).items_center().min_w(0).pl(19)
-        .child(t(a.title || a.program?.name || a.address, { size: 12 }).flex_1().min_w(0).truncate())
-        .child(t(`${a.space_name} / ${a.tab_name}`, { size: 10, font: MONO, color: c.dim }).flex_none().max_w(120).truncate()))
+        .child(t(a.title || a.program?.name || a.address, { size: 13 }).flex_1().min_w(0).truncate())
+        .child(t(`${a.space_name} / ${a.tab_name}`, { size: 11, font: MONO, color: c.dim }).flex_none().max_w(120).truncate()))
       .when(Boolean(this.engines?.get(a.address)), el => el.child(this.engineLine(a))));
     const holds = this.holding(now);
     return v_flex().id("ck-ecam").size_full().bg(c.canvas).overflow_hidden()
-      .child(header("ECAM", "AGENTS", t(`${pad2(list.length)} ACFT`, { size: 10, font: MONO, color: c.dim })))
+      .child(header("ECAM", "AGENTS", t(`${pad2(list.length)} ACFT`, { size: 11, font: MONO, color: c.dim })))
       .child(list.length
-        ? v_flex().id("acft-list").flex_1().min_h(0).overflow_y_scrollbar().py(4).gap(2)
+        ? v_flex().id("acft-list").flex_1().min_h(0).overflow_y_scrollbar().py(2).gap(1)
             .when(holds.length > 0, el => el.child(this.procedures(holds, now)))
             .children(rows)
         : v_flex().flex_1().items_center().justify_center().gap(4)
@@ -555,7 +551,7 @@ export default class Cockpit extends View {
   // Transponder code: dim, red and flashing when it squawks 7700.
   squawkCell(a, sqk) {
     const c = theme(), em = sqk === "7700";
-    const el = t(`SQK ${sqk}`, { size: 10, font: MONO, color: em ? WARN : c.dim }).flex_1().min_w(0).truncate();
+    const el = t(`SQK ${sqk}`, { size: 11, font: MONO, color: em ? WARN : c.dim }).flex_1().min_w(0).truncate();
     if (em && live()) el.id(`sqk-${a.address}`).loop("opacity", { from: 0.35, to: 1, period: 600 });
     return el;
   }
@@ -563,16 +559,16 @@ export default class Cockpit extends View {
   // ECAM procedures for holding agents: underlined title, then cyan actions with dotted leaders.
   procedures(holds, now) {
     const c = theme();
-    return v_flex().id("ecam-proc").flex_none().mx(6).mb(4).px(8).py(6).gap(5)
+    return v_flex().id("ecam-proc").flex_none().mx(6).mb(3).px(8).py(4).gap(3)
       .border(1).border_color(holds.some(h => h.emergency) ? WARN : c.blocked).bg(c.surface)
       .children(holds.map(({ a, at, emergency }) => {
         const col = emergency ? WARN : c.blocked;
         return v_flex().id(`proc-${a.address}`).gap(2)
           .child(h_flex().gap(6).items_center()
-            .child(t("▲", { size: 10, font: MONO, color: col }).flex_none())
-            .child(t(emergency ? `SQK 7700 ${a.address}` : `HOLD ${a.address}`, { size: 12, font: MONO, color: col })
+            .child(t("▲", { size: 12, font: MONO, color: col }).flex_none())
+            .child(t(emergency ? `SQK 7700 ${a.address}` : `HOLD ${a.address}`, { size: 13, font: MONO, color: col })
               .flex_none().border_b(1).border_color(col))
-            .child(t(a.title || a.program?.name || "", { size: 10, color: c.dim }).flex_1().min_w(0).truncate()))
+            .child(t(a.title || a.program?.name || "", { size: 11, color: c.dim }).flex_1().min_w(0).truncate()))
           .child(action(`proc-resp-${a.address}`, "RESPOND", "CLEARANCE", c.accent, () => focusAgent(a)))
           .child(action(`proc-time-${a.address}`, "HOLDING", clockSince(at, now), emergency ? WARN : c.foreground));
       }));
@@ -597,10 +593,10 @@ export default class Cockpit extends View {
     const c = theme(), now = Date.now(), held = this.holding(now), holds = held.map(h => h.a);
     const space = spaces().find(s => s.active), tab = space?.tabs.find(x => x.active);
     const pos = h_flex().gap(5).items_center().flex_none().max_w(320)
-      .child(t("POS", { size: 10, font: MONO, color: c.dim }))
-      .child(t(space && tab ? `${space.name} / ${tab.name}` : "—", { size: 11, font: MONO, color: c.accent }).truncate());
+      .child(t("POS", { size: 11, font: MONO, color: c.dim }))
+      .child(t(space && tab ? `${space.name} / ${tab.name}` : "—", { size: 13, font: MONO, color: c.accent }).truncate());
     const tag = (id, label, color) => h_flex().id(id).h_full().px(10).gap(6).items_center().flex_none().bg(color)
-      .child(t(label, { size: 11, font: MONO, color: c.accent_foreground }));
+      .child(t(label, { size: 13, font: MONO, color: c.accent_foreground }));
     if (holds.length) {
       const first = holds[0], em = held[0].emergency, col = em ? WARN : c.blocked;
       const lead = tag("memo-caut", em ? "▲ WARNING" : "▲ CAUTION", col);
@@ -610,11 +606,11 @@ export default class Cockpit extends View {
         .child(h_flex().id("memo-first").flex_1().min_w(0).gap(8).items_center().cursor_pointer()
           .tooltip(`${first.title}\n${first.space_name} / ${first.tab_name}`)
           .on_click(() => focusAgent(first))
-          .child(t(first.address, { size: 12, font: MONO }).flex_none())
+          .child(t(first.address, { size: 13, font: MONO }).flex_none())
           .child(t(em ? `SQK 7700 · HOLDING ${clockSince(held[0].at, now)} · RESPOND NOW` : "HOLDING · REQUESTS CLEARANCE",
-            { size: 11, font: MONO, color: col }).flex_none())
-          .child(t(`— ${first.title} @ ${first.space_name} / ${first.tab_name}`, { size: 11 }).flex_1().min_w(0).truncate()))
-        .when(holds.length > 5, el => el.child(t(`+${holds.length - 5}`, { size: 11, font: MONO, color: c.blocked })))
+            { size: 13, font: MONO, color: col }).flex_none())
+          .child(t(`— ${first.title} @ ${first.space_name} / ${first.tab_name}`, { size: 13 }).flex_1().min_w(0).truncate()))
+        .when(holds.length > 5, el => el.child(t(`+${holds.length - 5}`, { size: 13, font: MONO, color: c.blocked })))
         .children(holds.slice(1, 5).map(a => button(`memo-${a.address}`, `▲ ${a.address}`, () => focusAgent(a), { color: c.blocked })))
         .child(button("memo-clear", "CLEARANCE ▸", () => focusAgent(first), { lit: true, color: col, tip: "Answer the holding agent" }))
         .child(pos);
@@ -625,16 +621,16 @@ export default class Cockpit extends View {
         .child(tag("memo-landed", "◆ LANDED", c.done))
         .child(h_flex().id("memo-landing").flex_1().min_w(0).gap(8).items_center().cursor_pointer()
           .on_click(() => focusAgent(l))
-          .child(t(l.address, { size: 12, font: MONO }).flex_none())
-          .child(t("TOUCHDOWN", { size: 11, font: MONO, color: c.done }).flex_none())
-          .child(t(`— ${l.title} @ ${l.where}`, { size: 11 }).flex_1().min_w(0).truncate()))
+          .child(t(l.address, { size: 13, font: MONO }).flex_none())
+          .child(t("TOUCHDOWN", { size: 13, font: MONO, color: c.done }).flex_none())
+          .child(t(`— ${l.title} @ ${l.where}`, { size: 13 }).flex_1().min_w(0).truncate()))
         .child(pos);
     }
     const flying = agents().filter(a => a.status === "working").length;
     return h_flex().id("ck-memo").size_full().px(12).gap(10).items_center().bg(c.chrome)
-      .child(t("●", { size: 10, font: MONO, color: c.working }))
-      .child(t("ALL SYSTEMS NORMAL", { size: 11, font: MONO, color: c.working }))
-      .when(flying > 0, el => el.child(t(`· ${flying} IN FLIGHT`, { size: 11, font: MONO, color: c.working })))
+      .child(t("●", { size: 11, font: MONO, color: c.working }))
+      .child(t("ALL SYSTEMS NORMAL", { size: 13, font: MONO, color: c.working }))
+      .when(flying > 0, el => el.child(t(`· ${flying} IN FLIGHT`, { size: 13, font: MONO, color: c.working })))
       .child(div().flex_1()).child(pos);
   }
 
@@ -647,13 +643,13 @@ export default class Cockpit extends View {
     return h_flex().id(`du-${p.pane}`).size_full().pr(10).gap(10).items_center().bg(c.chrome).cursor_pointer()
       .on_click(() => run("pane.focus", { pane: p.pane }))
       .child(div().h_full().px(8).flex().items_center().flex_none().bg(p.focused ? c.accent : c.raised)
-        .child(t(`DU ${pad2(n)}`, { size: 11, font: MONO, color: p.focused ? c.accent_foreground : c.muted })))
-      .when(Boolean(p.terminal), el => el.child(t(p.terminal, { size: 11, font: MONO, color: c.muted }).flex_none()))
-      .child(t(p.name || p.title || p.program?.name || "TERMINAL", { size: 12 }).flex_1().min_w(0).truncate())
-      .when(Boolean(p.branch), el => el.child(t(`⎇ ${p.branch}`, { size: 10, font: MONO, color: c.accent }).flex_none().max_w(180).truncate()))
-      .when(p.zoomed, el => el.child(t("ZOOM", { size: 10, font: MONO, color: c.accent }).flex_none()))
-      .child(status ? h_flex().gap(5).items_center().flex_none().child(glyph({ ...p, address: p.terminal ?? p.pane }, 10)).child(word(status, 10))
-        : t(p.program?.name?.toUpperCase() ?? "SHELL", { size: 10, font: MONO, color: c.dim }).flex_none());
+        .child(t(`DU ${pad2(n)}`, { size: 12, font: MONO, color: p.focused ? c.accent_foreground : c.muted })))
+      .when(Boolean(p.terminal), el => el.child(t(p.terminal, { size: 12, font: MONO, color: c.muted }).flex_none()))
+      .child(t(p.name || p.title || p.program?.name || "TERMINAL", { size: 13 }).flex_1().min_w(0).truncate())
+      .when(Boolean(p.branch), el => el.child(t(`⎇ ${p.branch}`, { size: 11, font: MONO, color: c.accent }).flex_none().max_w(220).truncate()))
+      .when(p.zoomed, el => el.child(t("ZOOM", { size: 11, font: MONO, color: c.accent }).flex_none()))
+      .child(status ? h_flex().gap(5).items_center().flex_none().child(glyph({ ...p, address: p.terminal ?? p.pane }, 12)).child(word(status, 12))
+        : t(p.program?.name?.toUpperCase() ?? "SHELL", { size: 11, font: MONO, color: c.dim }).flex_none());
   }
 
   // TCAS: own ship in the middle, each agent a traffic symbol at a stable bearing,
@@ -676,13 +672,13 @@ export default class Cockpit extends View {
         .tooltip(`${a.address} · ${STATUS[a.status].long} · SQK ${sqk}\n${a.title}`)
         .on_click(() => focusAgent(a));
       if (em && live()) sym.loop("opacity", { from: 0.35, to: 1, period: 600 });
-      const label = t(a.address.split("/").pop().toUpperCase(), { size: 9, font: MONO, color: col })
+      const label = t(a.address.split("/").pop().toUpperCase(), { size: 11, font: MONO, color: col })
         .absolute().left(x + 7).top(y - 6);
       return [sym, label];
     });
     return v_flex().id("ck-tcas").relative().size_full().bg(c.canvas).items_center().justify_center().overflow_hidden()
-      .child(t("TCAS", { size: 10, font: MONO, color: c.foreground }).absolute().left(8).top(6))
-      .child(t(`TFC ${pad2(list.length)}`, { size: 9, font: MONO, color: c.dim }).absolute().left(8).bottom(6))
+      .child(t("TCAS", { size: 13, font: MONO, color: c.foreground }).absolute().left(8).top(6))
+      .child(t(`TFC ${pad2(list.length)}`, { size: 11, font: MONO, color: c.dim }).absolute().left(8).bottom(6))
       .child(div().relative().size(120).flex_none()
         .child(svg(ASSET + "tcas-scope.svg").absolute().left(0).top(0).size(120).text_color(c.dim))
         .child(sweep)
@@ -727,12 +723,12 @@ export default class Cockpit extends View {
       .when(present.has(m.address), el => el.cursor_pointer().hover(s => s.bg(c.hover))
         .on_click(() => run("agent.focus", { terminal: m.address })))
       .when(Boolean(m.title || m.where), el => el.tooltip(`${m.title}${m.where ? `\n${m.where}` : ""}`))
-      .child(t(utcHM(m.at), { size: 10, font: MONO, color: c.dim }).flex_none())
-      .child(t(m.address.split("/").pop().toUpperCase(), { size: 10, font: MONO, color: c.foreground }).w(22).flex_none())
-      .child(t(m.text, { size: 10, font: MONO, color: dlkColor(m.color) }).flex_1().min_w(0).truncate()));
+      .child(t(utcHM(m.at), { size: 11, font: MONO, color: c.dim }).flex_none())
+      .child(t(m.address.split("/").pop().toUpperCase(), { size: 12, font: MONO, color: c.foreground }).w(30).flex_none())
+      .child(t(m.text, { size: 12, font: MONO, color: dlkColor(m.color) }).flex_1().min_w(0).truncate()));
     return v_flex().id("ck-datalink").size_full().bg(c.canvas).overflow_hidden()
-      .child(h_flex().h(24).px(8).gap(6).items_center().flex_none().border_b(1).border_color(c.border)
-        .child(t("DATALINK", { size: 10, font: MONO }))
+      .child(h_flex().h(30).px(8).gap(6).items_center().flex_none().border_b(1).border_color(c.border)
+        .child(t("DATALINK", { size: 13, font: MONO }))
         .child(div().flex_1())
         .when(this.log.length > 0, el => el.child(div().id("dlk-clear").px(4).cursor_pointer()
           .hover(s => s.bg(c.hover)).tooltip("Clear messages")
@@ -741,7 +737,7 @@ export default class Cockpit extends View {
             try { localStorage.setItem(DLK_KEY, "[]"); } catch (_) { /* memory only */ }
             cx.notify();
           })
-          .child(t("CLR", { size: 9, font: MONO, color: c.accent })))))
+          .child(t("CLR", { size: 11, font: MONO, color: c.accent })))))
       .child(rows.length
         ? v_flex().id("dlk-list").flex_1().min_h(0).overflow_y_scrollbar().py(3).children(rows)
         : v_flex().flex_1().items_center().justify_center().child(t("NO MESSAGE", { size: 10, font: MONO, color: c.dim })));

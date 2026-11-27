@@ -2,5 +2,6 @@ Cockpit layout for the Herdr app.
 Code and SVG art: MIT.
 Martian Mono font (fonts/MartianMono-Std*.ttf, terminals): Copyright 2021 The Martian Mono Project Authors,
 SIL Open Font License 1.1 (fonts/OFL-MartianMono.txt). https://github.com/evilmartians/mono
-MS 33558 font (fonts/MilSpec33558.ttf, panels): (c) 2000 Derek Higgs, "Postcardware".
-Not an open licence: check with the author before redistributing it.
+MS33558C font (fonts/MS33558C.otf, panels, unmodified): Studio Di Lena (Leonardo Di Lena),
+https://www.studiodilena.com/en/2573.html, licensed CC BY-ND 4.0
+(https://creativecommons.org/licenses/by-nd/4.0/).
