@@ -3,7 +3,7 @@
 // ecam (agent list), memo (bottom strip), pane (pane header).
 import { View, div, image, svg } from "gpui-kit";
 import { h_flex, v_flex } from "gpui-base";
-import { agents, terminals, spaces, panes, props, run, theme, window as appWindow, setAgentOrder, exec, hc, appHome, readTextFile, watchFolder } from "herdr";
+import { agents, terminals, spaces, panes, props, run, theme, window as appWindow, setAgentOrder, exec, hc, appHome, readTextFile, watchFolder, openOverlay, closeOverlay } from "herdr";
 
 const ASSET = "mods/cockpit/";
 // Panels: MS33558 (MIL-SPEC 33558 dial lettering, Studio Di Lena, CC BY-ND 4.0). Terminals use Martian Mono (layout font).
@@ -55,6 +55,33 @@ function button(id, label, click, { lit = false, color, tip } = {}) {
     .child(label);
   return tip ? el.tooltip(tip) : el;
 }
+// A tab's label: its own name when someone named it, else what runs in it: an agent or program
+// by name (CLAUDE CODE), a plain shell by its machine (WSL). Live: it follows what starts and ends.
+function tabLabel(space, tab, ps) {
+  if (tab.named) return tab.name;
+  const inTab = ps.filter(x => x.tab === tab.id && x.terminal);
+  const pick = inTab.find(x => x.program?.agent || x.status) ?? inTab.find(x => !x.program?.shell) ?? inTab[0];
+  if (!pick) return tab.name;
+  if (pick.program?.shell) return space.machine ?? pick.program?.name ?? "SHELL";
+  return pick.program?.name || pick.title || tab.name;
+}
+// Small push-button for the pane header: outlined, filled when lit.
+function hbtn(id, label, click, { lit = false, color, tip } = {}) {
+  const c = theme(), on = color ?? c.accent;
+  const el = div().id(id).h(18).px(6).flex_none().flex().items_center()
+    .border(1).border_color(lit ? on : c.input).when(lit, x => x.bg(on))
+    .text_size(11).font_family(MONO).font_weight(400).text_color(lit ? c.accent_foreground : on)
+    .cursor_pointer().hover(st => st.border_color(on))
+    .on_mouse_down("left", (_e, cx) => cx.stop_propagation())
+    .on_click((_e, cx) => { cx.stop_propagation(); click(cx); })
+    .child(label);
+  return tip ? el.tooltip(tip) : el;
+}
+const ARM_MS = 3000;
+// Cockpit alerts (confirmations, notifications): square, opaque, a 1 px border in the level's color.
+const VIEW = { w: 0 };             // window width, measured by the glareshield (spans the window)
+const ALERT_W = 380, ALERT_H = 70, TOAST_MS = 6000;
+const levelColor = level => ({ error: WARN, warning: theme().blocked, success: theme().done })[level] ?? theme().accent;               // a destructive button waits this long for its second click
 // Panel title, MCDU style: white title, optional cyan prompt on the right.
 function header(title, sub, right) {
   const c = theme();
@@ -64,22 +91,22 @@ function header(title, sub, right) {
     .child(div().flex_1())
     .when(Boolean(right), el => el.child(right));
 }
-function tabChip(space, tab, idPrefix) {
+function tabChip(space, tab, idPrefix, size = 20) {
   const c = theme(), on = space.active && tab.active;
   const edge = on ? c.accent : tab.status ? tone(tab.status) : c.input;
-  return div().id(`${idPrefix}-${tab.id}`).h(20).min_w(22).px(6).flex_none().flex().items_center().justify_center()
+  return div().id(`${idPrefix}-${tab.id}`).h(size).min_w(size + 2).px(6).flex_none().flex().items_center().justify_center()
     .border(1).border_color(edge).when(on, el => el.bg(c.accent))
     .text_size(12).font_family(MONO).font_weight(400)
     .text_color(on ? c.accent_foreground : tab.settled ? c.dim : c.accent)
     .cursor_pointer().hover(st => st.border_color(c.accent))
-    .tooltip(`${space.name} / ${tab.name}${tab.status ? ` · ${STATUS[tab.status].long}` : ""}${tab.settled ? " · settled" : ""}`)
+    .tooltip(`${space.name} / ${tabLabel(space, tab, panes())}${tab.status ? ` · ${STATUS[tab.status].long}` : ""}${tab.settled ? " · settled" : ""}`)
     .on_mouse_down("left", (_e, cx) => cx.stop_propagation())
     .on_click((_e, cx) => { cx.stop_propagation(); run("space.select", { id: space.id }); run("tab.select", { id: tab.id }); })
     .child(tab.name);
 }
-function newTabChip(space, idPrefix) {
+function newTabChip(space, idPrefix, size = 20) {
   const c = theme();
-  return div().id(`${idPrefix}-new-${space.id}`).h(20).w(22).flex_none().flex().items_center().justify_center()
+  return div().id(`${idPrefix}-new-${space.id}`).h(size).w(size + 2).flex_none().flex().items_center().justify_center()
     .border(1).border_color(c.border).text_size(12).font_family(MONO).text_color(c.dim)
     .cursor_pointer().hover(st => st.border_color(c.accent).text_color(c.accent)).tooltip(`New tab in ${space.name}`)
     .on_mouse_down("left", (_e, cx) => cx.stop_propagation())
@@ -208,7 +235,11 @@ function traffic() {
 
 export default class Cockpit extends View {
   init(_props, cx) {
-    this.role = props()?.role ?? "ecam";
+    // Herdr opens the layout's toast mod with { title, body, level, action, overlay } and no role.
+    const p0 = props() ?? {};
+    this.role = p0.role ?? (p0.overlay && ("title" in p0 || "body" in p0) ? "toast" : "ecam");
+    if (this.role === "toast") this.reopenToast(p0);
+    if (this.role === "alert") cx.timer.after(Number(p0.note?.timeout) || TOAST_MS, () => closeOverlay(p0.overlay));
     this.since = new Map();   // address -> { status, at }: when the current phase began
     this.prev = null;         // address -> status, to spot landings
     this.landing = null;
@@ -219,6 +250,7 @@ export default class Cockpit extends View {
     this.warnMs = DEFAULT_WARN_MIN * 60000;
     this.imbal = DEFAULT_IMBAL;
     this.closed = false;
+    this.armed = null;          // pane header: when its close button was armed
     if (["glareshield", "ecam", "memo", "tcas", "datalink", "fpln"].includes(this.role)) this.watchConfig(cx);
     if (this.role === "tcas" || this.role === "datalink") {
       // Re-check once a second while someone holds, so 7700 shows when it starts.
@@ -255,6 +287,51 @@ export default class Cockpit extends View {
   }
 
   close() { this.closed = true; this.watch?.cancel(); }
+
+  // Herdr frames its toast overlay (rounded, shadowed): close it at once and show the notification
+  // again as a frameless window under the glareshield, right side, drawn as a cockpit alert.
+  reopenToast(p) {
+    const note = { title: p.title, body: p.body, level: p.level, icon: p.icon, action: p.action, timeout: p.timeout };
+    const at = VIEW.w > ALERT_W + 24 ? { x: VIEW.w - ALERT_W - 12, y: 58 } : undefined;
+    try {
+      openOverlay({ mod: "cockpit", props: { role: "alert", note }, kind: "window", frame: "none", width: ALERT_W, height: ALERT_H, at });
+    } finally {
+      if (p.overlay) closeOverlay(p.overlay);
+    }
+  }
+
+  // A notification as a cockpit alert: level-colored border and edge, title, body; click runs its action.
+  alert() {
+    const c = theme(), p = props() ?? {}, n = p.note ?? {}, col = levelColor(n.level);
+    return h_flex().id("ck-alert").size_full().bg(c.canvas).border(1).border_color(col).cursor_pointer()
+      .on_mouse_down("left", (_e, cx) => cx.stop_propagation())
+      .on_click(() => { if (n.action?.name) run(n.action.name, n.action.args ?? {}); closeOverlay(p.overlay); })
+      .child(div().w(4).h_full().flex_none().bg(col))
+      .child(v_flex().flex_1().min_w(0).px(12).gap(3).justify_center()
+        .child(t(String(n.title ?? "").split("\n", 1)[0], { size: 13, font: MONO, color: col }).truncate())
+        .when(Boolean(n.body), el => el.child(t(String(n.body).split("\n", 1)[0], { size: 11, color: c.foreground }).truncate())));
+  }
+
+  // Close-space confirmation as an ECAM caution: underlined title, what ends, two push-buttons.
+  confirmClose() {
+    const c = theme(), p = props() ?? {}, s = spaces().find(x => x.id === p.space);
+    const done = () => closeOverlay(p.overlay);
+    if (!s) return div().size_full().bg(c.canvas);
+    const tabs = new Set(s.tabs.map(x => x.id));
+    const crew = agents().filter(a => tabs.has(a.tab));
+    const busy = crew.filter(a => a.status === "working" || a.status === "blocked").length;
+    return v_flex().id("ck-confirm").size_full().bg(c.canvas).border(1).border_color(WARN).p(16).gap(10)
+      .child(h_flex().gap(8).items_center()
+        .child(t("▲", { size: 13, font: MONO, color: WARN }))
+        .child(t(`CLOSE ${s.name.toUpperCase()}`, { size: 14, font: MONO, color: WARN }).border_b(1).border_color(WARN).min_w(0).truncate()))
+      .child(t(`${pad2(s.tabs.length)} TAB · ${pad2(crew.length)} AGENT · ALL TERMINALS END`, { size: 12, font: MONO, color: c.foreground }))
+      .when(busy > 0, el => el.child(t(`${pad2(busy)} AGENT IN FLIGHT OR HOLDING`, { size: 12, font: MONO, color: c.blocked })))
+      .child(div().flex_1())
+      .child(h_flex().gap(8).justify_end()
+        .child(button("confirm-cancel", "CANCEL", done, { tip: "Keep the space (Esc)" }))
+        .child(button("confirm-close", "CLOSE ▸", () => { run("space.close", { id: s.id, confirmed: true }); done(); },
+          { lit: true, color: WARN, tip: "Close the space and end its terminals" })));
+  }
 
   // Reads Claude Code agents' screens, one at a time, while the window is visible: only those
   // working, never read, or whose status changed since (a parked agent's status line is still).
@@ -440,7 +517,7 @@ export default class Cockpit extends View {
     const utc = `${pad2(now.getUTCHours())}:${pad2(now.getUTCMinutes())}:${pad2(now.getUTCSeconds())}`;
     const months = ["JAN", "FEB", "MAR", "APR", "MAY", "JUN", "JUL", "AUG", "SEP", "OCT", "NOV", "DEC"];
     const lcl = `LCL ${pad2(now.getHours())}:${pad2(now.getMinutes())} · ${pad2(now.getDate())} ${months[now.getMonth()]}`;
-    return h_flex().id("ck-glareshield").size_full().pl(win().platform === "macos" ? 84 : 14).pr(10).gap(14)
+    return h_flex().id("ck-glareshield").size_full().on_size_change(size => { VIEW.w = size?.width ?? VIEW.w; }).pl(win().platform === "macos" ? 84 : 14).pr(10).gap(14)
       .items_center().bg(c.chrome)
       .child(h_flex().gap(10).items_center().flex_none()
         .child(this.emblem(flying > 0))
@@ -495,7 +572,14 @@ export default class Cockpit extends View {
           .child(t(s.active ? "▶" : pad2(i + 1), { size: 11, font: MONO, color: s.active ? c.accent : c.dim }).w(16).flex_none())
           .child(t(s.name.toUpperCase(), { size: 13, font: MONO, color: s.active ? c.foreground : c.working })
             .flex_1().min_w(0).truncate())
-          .when(Boolean(status), el => el.child(word(status, 12))))
+          .when(Boolean(status), el => el.child(word(status, 12)))
+          .child(div().id(`wpt-close-${s.id}`).px(3).flex_none().text_size(12).font_family(MONO).text_color(c.dim)
+            .cursor_pointer().hover(st => st.text_color(WARN))
+            .tooltip(`Close ${s.name} and end its terminals (asks first)`)
+            .on_mouse_down("left", (_e, cx) => cx.stop_propagation())
+            .on_click((_e, cx) => { cx.stop_propagation();
+              openOverlay({ mod: "cockpit", props: { role: "confirm", space: s.id }, kind: "dialog", modal: true, frame: "none", width: 440, height: 160 }); })
+            .child("✕")))
         .when(Boolean(sub || git), el => el.child(h_flex().pl(24).gap(8).items_center().min_w(0)
           .child(t(sub, { size: 11, font: MONO, color: c.accent }).flex_1().min_w(0).truncate())
           .when(Boolean(git), x => x.child(syncCell(git)))))
@@ -634,22 +718,57 @@ export default class Cockpit extends View {
       .child(div().flex_1()).child(pos);
   }
 
-  // Pane header: display-unit tag, address, title, branch, phase.
+  // Close this pane: the first click arms the button for ARM_MS, the second closes it.
+  closePane(p, cx) {
+    if (this.armed && Date.now() - this.armed < ARM_MS) { this.armed = null; run("pane.close", { pane: p.pane }); return; }
+    this.armed = Date.now();
+    cx.notify();
+    cx.timer.after(ARM_MS, cx => { if (this.armed && Date.now() - this.armed >= ARM_MS) { this.armed = null; cx.notify(); } });
+  }
+
+  // Pane header: display-unit tag, address, title, branch, the space's tabs (first pane of a tab),
+  // SPLIT (a new terminal beside this one), phase, and a two-click close.
   pane() {
     const c = theme(), id = props()?.pane, p = panes().find(x => x.pane === id);
     if (!p) return div().size_full().bg(c.chrome);
     const n = panes().filter(x => x.tab === p.tab).findIndex(x => x.pane === p.pane) + 1;
     const status = p.status && STATUS[p.status] ? p.status : null;
+    const space = n === 1 ? spaces().find(sp => sp.tabs.some(x => x.id === p.tab)) : null;
+    const armed = Boolean(this.armed && Date.now() - this.armed < ARM_MS);
+    // The space's tabs by name, in grey; the shown one white and underlined in cyan; + opens one.
+    const ps = panes();
+    const tabItem = (tab, on) => div().id(`du-tab-${p.pane}-${tab.id}`).flex_none().h_full().px(4).flex().items_center()
+      .when(on, el => el.border_b(2).border_color(c.accent))
+      .text_size(13).font_family(MONO).font_weight(400).text_color(on ? c.foreground : tab.settled ? c.dim : c.muted)
+      .cursor_pointer().hover(st => st.text_color(c.accent))
+      .tooltip(`${space.name} / tab ${tab.index}${tab.status ? ` · ${STATUS[tab.status].long}` : ""}`)
+      .on_mouse_down("left", (_e, cx) => cx.stop_propagation())
+      .on_click((_e, cx) => { cx.stop_propagation(); run("space.select", { id: space.id }); run("tab.select", { id: tab.id }); })
+      .child(String(tabLabel(space, tab, ps)).toUpperCase());
+    const tabs = space && h_flex().h_full().gap(4).items_center().flex_none()
+      .children(space.tabs.map(tab => tabItem(tab, tab.id === p.tab)))
+      .child(div().id(`du-tab-${p.pane}-new`).flex_none().px(4).text_size(13).font_family(MONO).text_color(c.dim)
+        .cursor_pointer().hover(st => st.text_color(c.accent)).tooltip(`New tab in ${space.name}`)
+        .on_mouse_down("left", (_e, cx) => cx.stop_propagation())
+        .on_click((_e, cx) => { cx.stop_propagation(); run("tab.new", { space: space.id }); })
+        .child("+"));
+    const tail = h_flex().gap(6).items_center().flex_none()
+      .child(hbtn(`du-split-${p.pane}`, "SPLIT", () => run("pane.split", { pane: p.pane, direction: "right" }),
+        { tip: "Split: a new terminal beside this one" }))
+      .child(hbtn(`du-close-${p.pane}`, armed ? "CLOSE?" : "✕", cx => this.closePane(p, cx),
+        { lit: armed, color: WARN, tip: armed ? "Click again to close this pane and end its terminal" : "Close this pane and end its terminal (click twice)" }));
     return h_flex().id(`du-${p.pane}`).size_full().pr(10).gap(10).items_center().bg(c.chrome).cursor_pointer()
       .on_click(() => run("pane.focus", { pane: p.pane }))
-      .child(div().h_full().px(8).flex().items_center().flex_none().bg(p.focused ? c.accent : c.raised)
-        .child(t(`DU ${pad2(n)}`, { size: 12, font: MONO, color: p.focused ? c.accent_foreground : c.muted })))
-      .when(Boolean(p.terminal), el => el.child(t(p.terminal, { size: 12, font: MONO, color: c.muted }).flex_none()))
+      .child(h_flex().h_full().px(8).gap(8).items_center().flex_none().bg(p.focused ? c.accent : c.raised)
+        .child(t(`DU ${pad2(n)}`, { size: 12, font: MONO, color: p.focused ? c.accent_foreground : c.muted }))
+        .when(Boolean(p.terminal), el => el.child(t(p.terminal.toUpperCase(), { size: 12, font: MONO, color: p.focused ? c.accent_foreground : c.muted }))))
+      .when(Boolean(tabs), el => el.child(tabs).child(div().w(1).h(14).flex_none().bg(c.border)))
       .child(t(p.name || p.title || p.program?.name || "TERMINAL", { size: 13 }).flex_1().min_w(0).truncate())
       .when(Boolean(p.branch), el => el.child(t(`⎇ ${p.branch}`, { size: 11, font: MONO, color: c.accent }).flex_none().max_w(220).truncate()))
       .when(p.zoomed, el => el.child(t("ZOOM", { size: 11, font: MONO, color: c.accent }).flex_none()))
       .child(status ? h_flex().gap(5).items_center().flex_none().child(glyph({ ...p, address: p.terminal ?? p.pane }, 12)).child(word(status, 12))
-        : t(p.program?.name?.toUpperCase() ?? "SHELL", { size: 11, font: MONO, color: c.dim }).flex_none());
+        : t(p.program?.name?.toUpperCase() ?? "SHELL", { size: 11, font: MONO, color: c.dim }).flex_none())
+      .child(tail);
   }
 
   // TCAS: own ship in the middle, each agent a traffic symbol at a stable bearing,
@@ -751,6 +870,9 @@ export default class Cockpit extends View {
       case "pane": return this.pane();
       case "tcas": return this.tcas();
       case "datalink": return this.datalink();
+      case "toast": return div().size_full().bg(theme().canvas);
+      case "alert": return this.alert();
+      case "confirm": return this.confirmClose();
       default: return this.ecam();
     }
   }

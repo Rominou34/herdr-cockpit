@@ -1,6 +1,6 @@
 {
   "id": "ck-root", "type": "column", "titlebar": "none", "traffic_lights": [16, 16],
-  "theme": "cockpit", "preview": "mods/cockpit/preview.svg",
+  "theme": "cockpit", "preview": "mods/cockpit/preview.svg", "toast": "cockpit",
   "font": "Martian Mono", "font_size": 13, "font_weight": 400, "font_weight_bold": 500, "ui_font": "MS33558",
   "terminal_padding": [10, 12], "terminal_opacity": 1,
   "background": "canvas", "divider": { "width": 1, "color": "border" },
