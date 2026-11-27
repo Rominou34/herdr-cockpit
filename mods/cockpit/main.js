@@ -123,6 +123,24 @@ function warnAfterMs(text) {
   return min * 60000;
 }
 const minutes = ms => `${+(ms / 60000).toFixed(2)} min`;
+const utcHM = ms => { const d = new Date(ms); return `${pad2(d.getUTCHours())}:${pad2(d.getUTCMinutes())}Z`; };
+// Hash of an address, for stable per-agent placement.
+function hash(address) {
+  let h = 2166136261;
+  for (const ch of String(address)) h = Math.imul(h ^ ch.charCodeAt(0), 16777619) >>> 0;
+  return h;
+}
+// TCAS symbology per phase: hollow diamond other traffic, filled diamond proximate,
+// amber circle traffic advisory (holding), red square resolution advisory (7700).
+const TFC = {
+  idle: { svg: "tfc-other.svg", range: 0.86 },
+  done: { svg: "tfc-prox.svg", range: 0.7 },
+  working: { svg: "tfc-prox.svg", range: 0.54 },
+  blocked: { svg: "tfc-ta.svg", range: 0.34 },
+};
+const DLK_KEY = "cockpit.datalink", DLK_MAX = 40;
+// Datalink entry colors are theme names (or "warn"), resolved at render so theme changes follow.
+const dlkColor = name => name === "warn" ? WARN : theme()[name] ?? theme().foreground;
 // A stable transponder code per agent: four octal digits, never an emergency code (first digit 1-6).
 function squawk(address) {
   let h = 2166136261;
@@ -158,7 +176,17 @@ export default class Cockpit extends View {
     this.syncing = false;
     this.warnMs = DEFAULT_WARN_MIN * 60000;
     this.closed = false;
-    if (["glareshield", "ecam", "memo"].includes(this.role)) this.watchConfig(cx);
+    if (["glareshield", "ecam", "memo", "tcas", "datalink"].includes(this.role)) this.watchConfig(cx);
+    if (this.role === "tcas" || this.role === "datalink") {
+      // Re-check once a second while someone holds, so 7700 shows when it starts.
+      cx.timer.every(1000, cx => { if (live() && agents().some(a => a.status === "blocked")) cx.notify(); });
+    }
+    if (this.role === "datalink") {
+      this.log = [];
+      try { this.log = JSON.parse(localStorage.getItem(DLK_KEY) ?? "[]"); } catch (_) { this.log = []; }
+      this.prevTfc = null;
+      this.prevEm = new Set();
+    }
     if (this.role === "glareshield") {
       cx.timer.every(1000, cx => { if (live()) cx.notify(); });
     }
@@ -499,12 +527,105 @@ export default class Cockpit extends View {
         : t(p.program?.name?.toUpperCase() ?? "SHELL", { size: 10, font: MONO, color: c.dim }).flex_none());
   }
 
+  // TCAS: own ship in the middle, each agent a traffic symbol at a stable bearing,
+  // closer the more it needs you. Decorative sweep while the autopilot is engaged.
+  tcas() {
+    const c = theme(), now = Date.now(), raw = new Map(terminals().map(x => [x.address, x]));
+    const list = traffic(), R = 56, C = 60, flying = list.some(a => a.status === "working");
+    const sweep = svg(ASSET + "tcas-sweep.svg").id("tcas-sweep").absolute().left(0).top(0).size(120).text_color(c.accent);
+    if (flying && live()) sweep.spin(4000);
+    // Bearings spread by the golden angle in address order: stable, never on top of each other.
+    const order = [...list].map(a => a.address).sort((x, y) => x.localeCompare(y, undefined, { numeric: true }));
+    const blips = list.flatMap(a => {
+      const sqk = this.code(a, now, raw), f = TFC[a.status] ?? TFC.idle;
+      const em = sqk === "7700", col = em ? WARN : a.status === "idle" ? c.foreground : tone(a.status);
+      const h = hash(a.address), bearing = ((order.indexOf(a.address) * 137.508 + 25) % 360) * Math.PI / 180;
+      const r = R * (f.range + ((h >>> 9) % 9 - 4) / 100);
+      const x = C + r * Math.sin(bearing), y = C - r * Math.cos(bearing);
+      const sym = svg(ASSET + (em ? "tfc-ra.svg" : f.svg)).id(`tfc-${a.address}`).absolute()
+        .left(x - 5).top(y - 5).size(10).text_color(col).cursor_pointer()
+        .tooltip(`${a.address} · ${STATUS[a.status].long} · SQK ${sqk}\n${a.title}`)
+        .on_click(() => focusAgent(a));
+      if (em && live()) sym.loop("opacity", { from: 0.35, to: 1, period: 600 });
+      const label = t(a.address.split("/").pop().toUpperCase(), { size: 9, font: MONO, color: col })
+        .absolute().left(x + 7).top(y - 6);
+      return [sym, label];
+    });
+    return v_flex().id("ck-tcas").relative().size_full().bg(c.canvas).items_center().justify_center().overflow_hidden()
+      .child(t("TCAS", { size: 10, font: MONO, color: c.foreground }).absolute().left(8).top(6))
+      .child(t(`TFC ${pad2(list.length)}`, { size: 9, font: MONO, color: c.dim }).absolute().left(8).bottom(6))
+      .child(div().relative().size(120).flex_none()
+        .child(svg(ASSET + "tcas-scope.svg").absolute().left(0).top(0).size(120).text_color(c.dim))
+        .child(sweep)
+        .child(svg(ASSET + "tcas-own.svg").absolute().left(C - 7).top(C - 7).size(14).text_color(c.foreground))
+        .children(blips));
+  }
+
+  // Logs phase changes as ATC-style messages; first sight only takes a snapshot.
+  watchTraffic(now) {
+    const cur = new Map(agents().map(a => [a.address, a]));
+    const em = new Set(this.holding(now).filter(h => h.emergency).map(h => h.a.address));
+    const add = [];
+    const say = (a, text, color) => add.push({ at: now, address: a.address, text, color, title: a.title, where: `${a.space_name} / ${a.tab_name}` });
+    if (this.prevTfc) {
+      for (const [address, a] of cur) {
+        const before = this.prevTfc.get(address);
+        if (!before) say(a, "CONTACT", "accent");
+        else if (before !== a.status) {
+          if (a.status === "working") say(a, before === "blocked" ? "CLEARED" : "IN FLIGHT", before === "blocked" ? "accent" : "working");
+          else if (a.status === "blocked") say(a, "HOLDING", "blocked");
+          else if (a.status === "done" || (a.status === "idle" && before === "working")) say(a, "LANDED", "done");
+        }
+        if (em.has(address) && !this.prevEm.has(address)) say(a, "SQK 7700", "warn");
+      }
+      for (const [address, before] of this.prevTfc) {
+        if (!cur.has(address)) add.push({ at: now, address, text: "LOST CONTACT", color: "dim", title: "", where: "" });
+      }
+    }
+    this.prevTfc = new Map([...cur].map(([k, a]) => [k, a.status]));
+    this.prevEm = em;
+    if (add.length) {
+      this.log = [...add.reverse(), ...this.log].slice(0, DLK_MAX);
+      try { localStorage.setItem(DLK_KEY, JSON.stringify(this.log)); } catch (_) { /* memory only */ }
+    }
+  }
+
+  // Datalink: newest message first, UTC time, address, message in its phase color.
+  datalink() {
+    this.watchTraffic(Date.now());
+    const c = theme(), present = new Set(agents().map(a => a.address));
+    const rows = this.log.map((m, i) => h_flex().id(`dlk-${i}`).flex_none().gap(6).px(8).py(1).items_center()
+      .when(present.has(m.address), el => el.cursor_pointer().hover(s => s.bg(c.hover))
+        .on_click(() => run("agent.focus", { terminal: m.address })))
+      .when(Boolean(m.title || m.where), el => el.tooltip(`${m.title}${m.where ? `\n${m.where}` : ""}`))
+      .child(t(utcHM(m.at), { size: 10, font: MONO, color: c.dim }).flex_none())
+      .child(t(m.address.split("/").pop().toUpperCase(), { size: 10, font: MONO, color: c.foreground }).w(22).flex_none())
+      .child(t(m.text, { size: 10, font: MONO, color: dlkColor(m.color) }).flex_1().min_w(0).truncate()));
+    return v_flex().id("ck-datalink").size_full().bg(c.canvas).overflow_hidden()
+      .child(h_flex().h(24).px(8).gap(6).items_center().flex_none().border_b(1).border_color(c.border)
+        .child(t("DATALINK", { size: 10, font: MONO }))
+        .child(div().flex_1())
+        .when(this.log.length > 0, el => el.child(div().id("dlk-clear").px(4).cursor_pointer()
+          .hover(s => s.bg(c.hover)).tooltip("Clear messages")
+          .on_click((_e, cx) => {
+            this.log = [];
+            try { localStorage.setItem(DLK_KEY, "[]"); } catch (_) { /* memory only */ }
+            cx.notify();
+          })
+          .child(t("CLR", { size: 9, font: MONO, color: c.accent })))))
+      .child(rows.length
+        ? v_flex().id("dlk-list").flex_1().min_h(0).overflow_y_scrollbar().py(3).children(rows)
+        : v_flex().flex_1().items_center().justify_center().child(t("NO MESSAGE", { size: 10, font: MONO, color: c.dim })));
+  }
+
   render() {
     switch (this.role) {
       case "glareshield": return this.glareshield();
       case "fpln": return this.fpln();
       case "memo": return this.memo();
       case "pane": return this.pane();
+      case "tcas": return this.tcas();
+      case "datalink": return this.datalink();
       default: return this.ecam();
     }
   }

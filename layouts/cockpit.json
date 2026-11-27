@@ -15,7 +15,14 @@
             { "id": "ck-fpln", "type": "block", "size": { "weight": 1 }, "min": 110,
               "content": { "mod": "cockpit", "props": { "role": "fpln" } } },
             { "id": "ck-ecam", "type": "block", "size": { "weight": 1 }, "min": 110,
-              "content": { "mod": "cockpit", "props": { "role": "ecam" } } } ] },
+              "content": { "mod": "cockpit", "props": { "role": "ecam" } } },
+            { "id": "ck-lower", "type": "row", "size": { "px": 150 }, "min": 130, "max": 320,
+              "divider": { "width": 1, "color": "border" },
+              "children": [
+                { "id": "ck-tcas", "type": "block", "size": { "px": 140 }, "min": 140, "max": 140, "resizable": false,
+                  "content": { "mod": "cockpit", "props": { "role": "tcas" } } },
+                { "id": "ck-datalink", "type": "block", "min": 120,
+                  "content": { "mod": "cockpit", "props": { "role": "datalink" } } } ] } ] },
         { "id": "ck-main", "type": "column", "divider": { "width": 1, "color": "border" },
           "children": [
             { "id": "ck-live", "type": "block", "padding": 8, "min": 120,
