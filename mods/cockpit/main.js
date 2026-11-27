@@ -14,6 +14,7 @@ const SYNC_MS = 60000;             // ahead/behind re-read this often while the 
 // Settings people can change in mods/cockpit/config.json, re-read live when the file changes.
 const CONFIG_DIR = "mods/cockpit", CONFIG_FILE = `${CONFIG_DIR}/config.json`;
 const DEFAULT_WARN_MIN = 2;        // holding longer than this squawks 7700 and lights MASTER WARN
+const DEFAULT_IMBAL = 3;           // this many unpushed commits shows FUEL IMBAL
 const WARN = "#ff4b42";            // master warning red
 // Agent status as flight phase.
 const STATUS = {
@@ -113,14 +114,15 @@ function syncCell(info) {
     .tooltip(`${info.ahead} commit(s) ahead, ${info.behind} behind ${info.upstream}`)
     .child(n("↑", info.ahead, c.accent)).child(n("↓", info.behind, c.blocked));
 }
-// `warn_after_minutes` from config.json in ms; missing, unreadable or not a positive number: the default.
-function warnAfterMs(text) {
-  let min = DEFAULT_WARN_MIN;
-  try {
-    const v = Number(JSON.parse(text ?? "{}")?.warn_after_minutes);
-    if (Number.isFinite(v) && v > 0) min = v;
-  } catch (_) { /* invalid JSON: keep the default */ }
-  return min * 60000;
+// Settings from config.json; each missing, unreadable or non-positive value takes its default.
+function readConfig(text) {
+  let data = {};
+  try { data = JSON.parse(text ?? "{}") ?? {}; } catch (_) { /* invalid JSON: all defaults */ }
+  const positive = (v, d) => { const n = Number(v); return Number.isFinite(n) && n > 0 ? n : d; };
+  return {
+    warnMs: positive(data.warn_after_minutes, DEFAULT_WARN_MIN) * 60000,
+    imbal: Math.ceil(positive(data.fuel_imbal_commits, DEFAULT_IMBAL)),
+  };
 }
 const minutes = ms => `${+(ms / 60000).toFixed(2)} min`;
 const utcHM = ms => { const d = new Date(ms); return `${pad2(d.getUTCHours())}:${pad2(d.getUTCMinutes())}Z`; };
@@ -175,8 +177,9 @@ export default class Cockpit extends View {
     this.busy = new Map();    // pane -> an agent working or a command running, to re-read git when it ends
     this.syncing = false;
     this.warnMs = DEFAULT_WARN_MIN * 60000;
+    this.imbal = DEFAULT_IMBAL;
     this.closed = false;
-    if (["glareshield", "ecam", "memo", "tcas", "datalink"].includes(this.role)) this.watchConfig(cx);
+    if (["glareshield", "ecam", "memo", "tcas", "datalink", "fpln"].includes(this.role)) this.watchConfig(cx);
     if (this.role === "tcas" || this.role === "datalink") {
       // Re-check once a second while someone holds, so 7700 shows when it starts.
       cx.timer.every(1000, cx => { if (live() && agents().some(a => a.status === "blocked")) cx.notify(); });
@@ -212,7 +215,7 @@ export default class Cockpit extends View {
   watchConfig(cx) {
     cx.spawn(async cx => {
       while (!this.closed) {
-        try { this.warnMs = warnAfterMs(await readTextFile(`${appHome()}/${CONFIG_FILE}`)); } catch (_) { /* keep the last value */ }
+        try { Object.assign(this, readConfig(await readTextFile(`${appHome()}/${CONFIG_FILE}`))); } catch (_) { /* keep the last values */ }
         cx.notify();
         this.watch = watchFolder(`${appHome()}/${CONFIG_DIR}`);
         await this.watch;
@@ -255,15 +258,18 @@ export default class Cockpit extends View {
     this.checked.set(key, Date.now());
     try {
       const opts = { cwd, on, timeout: 10000 };
-      const [counts, up] = await Promise.all([
+      const [counts, up, status] = await Promise.all([
         exec("git", ["rev-list", "--left-right", "--count", "HEAD...@{upstream}"], opts),
         exec("git", ["rev-parse", "--abbrev-ref", "--symbolic-full-name", "@{upstream}"], opts),
+        // Tracked files changed and not committed (CABIN); untracked files are left out.
+        exec("git", ["status", "--porcelain", "--untracked-files=no"], opts),
       ]);
+      const dirty = status.code === 0 ? status.stdout.split("\n").filter(Boolean).length : 0;
       if (counts.code === 0) {
         const [ahead, behind] = counts.stdout.trim().split(/\s+/).map(Number);
-        this.sync.set(key, { ahead, behind, upstream: up.code === 0 ? up.stdout.trim() : "upstream" });
+        this.sync.set(key, { ahead, behind, dirty, upstream: up.code === 0 ? up.stdout.trim() : "upstream" });
       } else if (/not a git repository/i.test(counts.stderr)) this.sync.set(key, null);
-      else if (/upstream/i.test(counts.stderr)) this.sync.set(key, { none: true });
+      else if (/upstream/i.test(counts.stderr)) this.sync.set(key, { none: true, dirty });
       // Anything else: keep what was shown, try again later.
     } catch (_) { /* machine away or git missing: keep what was shown */ }
   }
@@ -292,6 +298,20 @@ export default class Cockpit extends View {
   }
   code(a, now, raw) {
     return a.status === "blocked" && now - this.phaseStart(a, now, raw) > this.warnMs ? "7700" : squawk(a.address);
+  }
+
+  // Attitude indicator. Still when no agent works; with the autopilot engaged the horizon
+  // pitches and sways gently behind a round mask (loops can't rotate: a sideways sway of the
+  // banked horizon reads as roll), the aircraft symbol fixed on top.
+  emblem(engaged) {
+    if (!engaged || !live()) return image(ASSET + "adi.svg").size(38).flex_none();
+    const c = theme();
+    return div().id("adi").relative().size(38).flex_none().overflow_hidden()
+      .child(div().id("adi-sway").absolute().top(0).left(-9.5).size(57).loop("left", { from: -11.5, to: -7.5, period: 5300 })
+        .child(image(ASSET + "adi-ball.svg").id("adi-pitch").absolute().left(0).top(-9.5).size(57)
+          .loop("top", { from: -12, to: -7, period: 3700 })))
+      .child(svg(ASSET + "adi-mask.svg").absolute().left(0).top(0).size(38).text_color(c.chrome))
+      .child(svg(ASSET + "adi-symbol.svg").absolute().left(0).top(0).size(38).text_color("#ffe600"));
   }
 
   // Top bar: identity, flight-mode columns, annunciators, clock, window buttons.
@@ -331,7 +351,7 @@ export default class Cockpit extends View {
     return h_flex().id("ck-glareshield").size_full().pl(win().platform === "macos" ? 84 : 14).pr(10).gap(14)
       .items_center().bg(c.chrome)
       .child(h_flex().gap(10).items_center().flex_none()
-        .child(image(ASSET + "adi.svg").size(38).flex_none())   // attitude indicator: sky, ground, aircraft symbol
+        .child(this.emblem(flying > 0))
         .child(v_flex()
           .child(t("HERDR", { size: 15 }).line_height("17px"))
           .child(t("FLIGHT DECK", { size: 9, font: MONO, color: c.accent }))))
@@ -356,6 +376,17 @@ export default class Cockpit extends View {
         button("ck-close", "✕", () => run("window.close"), { color: "#ff5a52" })]));
   }
 
+  // Git cautions under a waypoint, ECAM style in amber: FUEL IMBAL for unpushed commits,
+  // CABIN for tracked files changed and not committed.
+  gitCautions(s, git) {
+    const c = theme(), imbal = !git.none && git.ahead >= this.imbal;
+    return h_flex().id(`wpt-caut-${s.id}`).pl(24).gap(10).items_center()
+      .when(imbal, el => el.child(t(`FUEL IMBAL ↑${git.ahead}`, { size: 10, font: MONO, color: c.blocked }).flex_none()
+        .tooltip(`${git.ahead} commit(s) not pushed to ${git.upstream} (caution from ${this.imbal})`)))
+      .when(git.dirty > 0, el => el.child(t(`CABIN ${git.dirty}`, { size: 10, font: MONO, color: c.blocked }).flex_none()
+        .tooltip(`${git.dirty} tracked file(s) changed, not committed`)));
+  }
+
   // Flight plan: one waypoint per space, its tabs as legs.
   fpln() {
     const c = theme(), all = spaces(), ps = panes();
@@ -376,6 +407,7 @@ export default class Cockpit extends View {
         .when(Boolean(sub || git), el => el.child(h_flex().pl(24).gap(8).items_center().min_w(0)
           .child(t(sub, { size: 10, font: MONO, color: c.accent }).flex_1().min_w(0).truncate())
           .when(Boolean(git), x => x.child(syncCell(git)))))
+        .when(Boolean(git && (git.dirty || (!git.none && git.ahead >= this.imbal))), el => el.child(this.gitCautions(s, git)))
         .child(h_flex().pl(24).gap(3).flex_wrap()
           .children([...s.tabs.map(tab => tabChip(s, tab, "leg")), newTabChip(s, "leg")]));
     });

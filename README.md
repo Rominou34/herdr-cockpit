@@ -26,6 +26,7 @@ Edit `mods/cockpit/config.json` in your Herdr app home. Changes apply live, no r
 | Key | Default | Meaning |
 | --- | --- | --- |
 | `warn_after_minutes` | `2` | How long an agent may wait for you (MASTER CAUT, amber) before it squawks 7700 and lights MASTER WARN (red). Decimals work: `0.5` is 30 s. A missing, invalid or non-positive value falls back to the default. |
+| `fuel_imbal_commits` | `3` | From how many unpushed commits a space shows FUEL IMBAL (amber) in the flight plan. |
 
 See [RECIPE.md](RECIPE.md) for the full design brief.
 

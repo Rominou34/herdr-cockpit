@@ -1,3 +1,4 @@
 {
-  "warn_after_minutes": 2
+  "warn_after_minutes": 2,
+  "fuel_imbal_commits": 3
 }
