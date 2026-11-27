@@ -2,6 +2,8 @@
 
 A glass-cockpit flight deck for Herdr. A glareshield bar across the top carries flight-mode columns counting agents by phase, an autopilot annunciator and a MASTER CAUT push-button that lights amber when an agent waits for you. On the left, an MCDU-style flight plan lists spaces as waypoints with their tabs as legs, and an ECAM panel lists every agent. Terminals sit in display units; an ECAM memo strip at the bottom reads ALL SYSTEMS NORMAL until something needs the crew.
 
+![Cockpit](preview.png)
+
 ## What you see
 
 Root column, `titlebar: none`, background `canvas`, 1 px `border` dividers.

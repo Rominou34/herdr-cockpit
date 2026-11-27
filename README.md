@@ -2,6 +2,8 @@
 
 A glass-cockpit flight deck layout for the [Herdr](https://herdr.dev) desktop app. Dark displays, MS33558 lettering on the panels (the US MIL-SPEC 33558 font of aircraft instrument dials), Martian Mono in the terminals, and the avionics color code: white for data, cyan for what you can select, green for normal and engaged, amber for caution, blue for advisories. Agents fly: working is IN FLT, waiting for you is HOLD, finished is LANDED, idle is PARKED.
 
+![Cockpit for Herdr](preview.png)
+
 ## Install
 
 Copy into your Herdr app home without overwriting anything:
