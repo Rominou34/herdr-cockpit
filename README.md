@@ -59,6 +59,7 @@ Then pick `herdr-cockpit` with `/themes` in OpenCode.
 | --- | --- | --- |
 | `warn_after_minutes` | `2` | Wait before a holding agent turns MASTER WARN / 7700. Decimals OK. |
 | `fuel_imbal_commits` | `3` | Unpushed commits that trigger FUEL IMBAL. |
+| `stale_after_hours` | `2` | Time LANDED or PARKED before an agent shows `OVERDUE` on its ECAM row. Decimals OK. |
 
 See [RECIPE.md](RECIPE.md) for the full design brief.
 

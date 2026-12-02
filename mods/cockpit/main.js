@@ -15,6 +15,7 @@ const SYNC_MS = 60000;             // ahead/behind re-read this often while the 
 const CONFIG_DIR = "mods/cockpit", CONFIG_FILE = `${CONFIG_DIR}/config.json`;
 const DEFAULT_WARN_MIN = 2;        // holding longer than this squawks 7700 and lights MASTER WARN
 const DEFAULT_IMBAL = 3;           // this many unpushed commits shows FUEL IMBAL
+const DEFAULT_STALE_H = 2;         // landed or parked longer than this shows OVERDUE on its ECAM row
 const WARN = "#ff4b42";            // master warning red
 // Agent status as flight phase.
 const STATUS = {
@@ -149,9 +150,18 @@ function readConfig(text) {
   return {
     warnMs: positive(data.warn_after_minutes, DEFAULT_WARN_MIN) * 60000,
     imbal: Math.ceil(positive(data.fuel_imbal_commits, DEFAULT_IMBAL)),
+    staleMs: positive(data.stale_after_hours, DEFAULT_STALE_H) * 3600000,
   };
 }
 const minutes = ms => `${+(ms / 60000).toFixed(2)} min`;
+// ECAM caution under an agent landed or parked past stale_after_hours, amber like FUEL IMBAL:
+// steady, no memo, no toast; it goes away when the agent changes phase.
+function overdue(a, ms) {
+  const c = theme(), h = Math.floor(ms / 3600000), span = h ? `${h}H` : `${Math.floor(ms / 60000)}MIN`;
+  return h_flex().id(`overdue-${a.address}`).pl(19).gap(8).items_center()
+    .tooltip(`${a.status === "done" ? "Landed" : "Parked"} for ${h ? `${h} h` : `${Math.floor(ms / 60000)} min`}: answer it, or close the tab if the task is done`)
+    .child(t(`OVERDUE ${span} · REPLY OR CLOSE`, { size: 11, font: MONO, color: c.blocked }).flex_none());
+}
 const utcHM = ms => { const d = new Date(ms); return `${pad2(d.getUTCHours())}:${pad2(d.getUTCMinutes())}Z`; };
 // Hash of an address, for stable per-agent placement.
 function hash(address) {
@@ -249,6 +259,7 @@ export default class Cockpit extends View {
     this.syncing = false;
     this.warnMs = DEFAULT_WARN_MIN * 60000;
     this.imbal = DEFAULT_IMBAL;
+    this.staleMs = DEFAULT_STALE_H * 3600000;
     this.closed = false;
     this.armed = null;          // pane header: when its close button was armed
     if (["glareshield", "ecam", "memo", "tcas", "datalink", "fpln"].includes(this.role)) this.watchConfig(cx);
@@ -572,6 +583,8 @@ export default class Cockpit extends View {
           .child(t(s.active ? "▶" : pad2(i + 1), { size: 11, font: MONO, color: s.active ? c.accent : c.dim }).w(16).flex_none())
           .child(t(s.name.toUpperCase(), { size: 13, font: MONO, color: s.active ? c.foreground : c.working })
             .flex_1().min_w(0).truncate())
+          .child(h_flex().gap(3).flex_none().items_center()   // legs beside the phase: one line less per waypoint
+            .children([...s.tabs.map(tab => tabChip(s, tab, "leg", 18)), newTabChip(s, "leg", 18)]))
           .when(Boolean(status), el => el.child(word(status, 12)))
           .child(div().id(`wpt-close-${s.id}`).px(3).flex_none().text_size(12).font_family(MONO).text_color(c.dim)
             .cursor_pointer().hover(st => st.text_color(WARN))
@@ -583,9 +596,7 @@ export default class Cockpit extends View {
         .when(Boolean(sub || git), el => el.child(h_flex().pl(24).gap(8).items_center().min_w(0)
           .child(t(sub, { size: 11, font: MONO, color: c.accent }).flex_1().min_w(0).truncate())
           .when(Boolean(git), x => x.child(syncCell(git)))))
-        .when(Boolean(git && (git.dirty || (!git.none && git.ahead >= this.imbal))), el => el.child(this.gitCautions(s, git)))
-        .child(h_flex().pl(24).gap(3).flex_wrap()
-          .children([...s.tabs.map(tab => tabChip(s, tab, "leg")), newTabChip(s, "leg")]));
+        .when(Boolean(git && (git.dirty || (!git.none && git.ahead >= this.imbal))), el => el.child(this.gitCautions(s, git)));
     });
     return v_flex().id("ck-fpln").size_full().bg(c.canvas).overflow_hidden()
       .child(header("F-PLN", `${pad2(all.length)} WPT`,
@@ -602,8 +613,12 @@ export default class Cockpit extends View {
     setAgentOrder(list.map(a => a.address));
     const present = new Set(list.map(a => a.address));
     for (const k of [...this.since.keys()]) if (!present.has(k)) this.since.delete(k);
-    const rows = list.map(a => ({ a, git: this.sync.get(placeOf(a, ps, sp)), sqk: this.code(a, now, raw) })).map(({ a, git, sqk }) => v_flex().id(`acft-${a.address}`).flex_none().py(3).pl(8).pr(10).gap(1)
-      .border_l(3).border_color(sqk === "7700" ? WARN : a.status === "idle" ? c.border : tone(a.status))
+    const rows = list.map(a => {
+      const at = this.phaseStart(a, now, raw);
+      const stale = (a.status === "done" || a.status === "idle") && now - at >= this.staleMs;
+      return { a, at, stale, git: this.sync.get(placeOf(a, ps, sp)), sqk: this.code(a, now, raw) };
+    }).map(({ a, at, stale, git, sqk }) => v_flex().id(`acft-${a.address}`).flex_none().py(3).pl(8).pr(10).gap(1)
+      .border_l(3).border_color(sqk === "7700" ? WARN : stale ? c.blocked : a.status === "idle" ? c.border : tone(a.status))
       .when(a.status === "blocked", el => el.bg(sqk === "7700" ? "#ff4b4222" : "#ffb6271a"))
       .when(a.focused, el => el.bg(c.selected))
       .hover(st => st.bg(c.hover)).cursor_pointer()
@@ -615,10 +630,11 @@ export default class Cockpit extends View {
         .child(t(a.address, { size: 12, font: MONO, color: a.focused ? c.accent : c.muted }).flex_none())
         .child(this.squawkCell(a, sqk))   // takes the free width, truncates first
         .when(Boolean(git && !git.none), el => el.child(syncCell(git)))   // NO UPSTR stays in F-PLN
-        .child(t(clockSince(this.phaseStart(a, now, raw), now), { size: 12, font: MONO, color: c.muted }).flex_none()))
+        .child(t(clockSince(at, now), { size: 12, font: MONO, color: stale ? c.blocked : c.muted }).flex_none()))
       .child(h_flex().gap(8).items_center().min_w(0).pl(19)
         .child(t(a.title || a.program?.name || a.address, { size: 13 }).flex_1().min_w(0).truncate())
         .child(t(`${a.space_name} / ${a.tab_name}`, { size: 11, font: MONO, color: c.dim }).flex_none().max_w(120).truncate()))
+      .when(stale, el => el.child(overdue(a, now - at)))
       .when(Boolean(this.engines?.get(a.address)), el => el.child(this.engineLine(a))));
     const holds = this.holding(now);
     return v_flex().id("ck-ecam").size_full().bg(c.canvas).overflow_hidden()
